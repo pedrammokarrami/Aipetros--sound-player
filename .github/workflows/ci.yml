@@ -52,7 +52,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.12
-      - run: gradle -p platforms/android :app:testDebugUnitTest :app:assembleDebug --no-daemon
+      - name: Build and test (Gradle)
+        run: |
+          set -o pipefail
+          gradle -p platforms/android :app:testDebugUnitTest :app:assembleDebug --no-daemon 2>&1 | tee gradle.log
+      - name: Surface the Gradle failure cause
+        if: failure()
+        run: |
+          sed -n '/What went wrong/,/Try:/p' gradle.log || true
+          tail -n 80 gradle.log
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
