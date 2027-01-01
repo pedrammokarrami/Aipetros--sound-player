@@ -32,7 +32,51 @@ const STORAGE_KEYS = {
 };
 
 const LYRIC_TRANSLATION_CACHE_KEY = 'aether_lyric_translation_v1';
-const LYRIC_SOURCE_LANGUAGE = 'en';
+/** Petros AI gateway — OpenAI-compatible, keyless, CORS-open: every user's
+ * browser calls it directly, no server needed (see petros-ai-api FRONTEND.md). */
+const PETROS_AI_BASE_URL = 'https://aipetros.xyz/v1';
+const PETROS_AI_MODEL = 'petros-auto';
+
+/**
+ * Translate all lyric lines in one Petros AI chat completion. The model is
+ * asked for a strict JSON array so the lines stay aligned with the original.
+ */
+async function translateLinesWithPetros(texts: string[], langLabel: string): Promise<string[]> {
+  const numbered = texts.map((text, index) => `${index + 1}. ${text}`).join('\n');
+  const prompt =
+    `Translate these song lyric lines into ${langLabel}. Keep the poetic tone. ` +
+    'Reply ONLY with a JSON array of strings — the translated lines, same order, ' +
+    'no numbering, no commentary.\n\n' +
+    numbered;
+  const response = await fetch(`${PETROS_AI_BASE_URL}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer petros-open' },
+    body: JSON.stringify({
+      model: PETROS_AI_MODEL,
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: 2048,
+    }),
+  });
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    throw new Error(body?.error?.message ?? `Petros AI HTTP ${response.status}`);
+  }
+  const body = (await response.json()) as {
+    choices?: Array<{ message?: { content?: unknown } }>;
+  };
+  const content = body.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') throw new Error('Petros AI returned no content');
+  const start = content.indexOf('[');
+  const end = content.lastIndexOf(']');
+  if (start === -1 || end <= start) throw new Error('Petros AI reply was not a JSON list');
+  const parsed: unknown = JSON.parse(content.slice(start, end + 1));
+  if (!Array.isArray(parsed)) throw new Error('Petros AI reply was not a JSON list');
+  return texts.map((text, index) =>
+    typeof parsed[index] === 'string' && parsed[index] ? (parsed[index] as string) : text
+  );
+}
 
 function readStoredJson<T>(key: string, fallback: T): T {
   try {
@@ -336,7 +380,7 @@ export default function App() {
     setHapticPulseCount((c) => c + 1);
   }, []);
 
-  /** Translate the lyrics line by line (cached per track + language). */
+  /** Translate the lyrics with Petros AI (cached per track + language). */
   const handleTranslateLyrics = useCallback(
     async (langCode: string, langLabel: string) => {
       const lines = currentTrack.lyrics;
@@ -353,37 +397,26 @@ export default function App() {
         return;
       }
 
-      setTranslationStatus({ status: 'loading', done: 0, total: lines.length });
-      const translated: string[] = [];
+      setTranslationStatus({ status: 'loading' });
       try {
-        for (let index = 0; index < lines.length; index += 1) {
-          const response = await fetch(
-            `https://api.mymemory.translated.net/get?q=${encodeURIComponent(lines[index].text)}&langpair=${LYRIC_SOURCE_LANGUAGE}|${langCode}`
-          );
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const data = (await response.json()) as {
-            responseData?: { translatedText?: unknown };
-          };
-          const text = data.responseData?.translatedText;
-          translated.push(typeof text === 'string' && text ? text : lines[index].text);
-          setTranslationStatus({ status: 'loading', done: index + 1, total: lines.length });
+        const translated = await translateLinesWithPetros(
+          lines.map((line) => line.text),
+          langLabel
+        );
+        cache[currentTrack.id] = { ...(cache[currentTrack.id] ?? {}), [langCode]: translated };
+        try {
+          window.localStorage.setItem(LYRIC_TRANSLATION_CACHE_KEY, JSON.stringify(cache));
+        } catch {
+          // Cache is best effort
         }
+        setTranslatedLyrics({ lang: langCode, langLabel, lines: translated });
+        setTranslationStatus({ status: 'done' });
       } catch {
         setTranslationStatus({
           status: 'error',
-          message: 'The translation service did not answer. Try again.',
+          message: 'Petros AI did not answer. Try again.',
         });
-        return;
       }
-
-      cache[currentTrack.id] = { ...(cache[currentTrack.id] ?? {}), [langCode]: translated };
-      try {
-        window.localStorage.setItem(LYRIC_TRANSLATION_CACHE_KEY, JSON.stringify(cache));
-      } catch {
-        // Cache is best effort
-      }
-      setTranslatedLyrics({ lang: langCode, langLabel, lines: translated });
-      setTranslationStatus({ status: 'done' });
     },
     [currentTrack]
   );

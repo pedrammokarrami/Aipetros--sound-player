@@ -139,7 +139,10 @@ export function BottomLeftActions({
               {translationStatus.status === 'loading' ? (
                 <span className="flex items-center gap-1.5" data-testid="translate-progress">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-white/80" />
-                  Translating {translationStatus.done}/{translationStatus.total}…
+                  {typeof translationStatus.done === 'number' &&
+                  typeof translationStatus.total === 'number'
+                    ? `Translating ${translationStatus.done}/${translationStatus.total}…`
+                    : 'Translating with Petros AI…'}
                 </span>
               ) : translationStatus.status === 'error' ? (
                 <span className="text-rose-300" data-testid="translate-error">
@@ -159,7 +162,7 @@ export function BottomLeftActions({
               ) : (
                 <span className="text-white/55">
                   {hasLyrics
-                    ? 'Pick a language — the translation appears under each lyric line.'
+                    ? 'Pick a language — Petros AI translates each line.'
                     : 'This track has no lyrics to translate.'}
                 </span>
               )}
