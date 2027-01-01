@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Handoff, leavePlayer, readHandoff, savePosition } from './handoff';
 import { PlaybackController, type ControllerSnapshot } from './playback/controller';
 import { sanitizeCues, toMs, toSeconds } from './contracts/playback';
