@@ -1,7 +1,12 @@
 node_modules/
-dist/
-.gradle/
 build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.gradle/
 platforms/android/local.properties
 platforms/android/app/build/
 platforms/android/build/

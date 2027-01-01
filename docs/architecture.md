@@ -1,61 +1,59 @@
-# AIPETROS Sound Player — Architecture (v1, executing ADR-002)
+# AIPETROS Sound Player — Architecture (v1, on the Aether Spatial Audio baseline)
+
+The repository's latest state on `main` (`cfaf240`) is the product's real face:
+the rebranded **Aether Spatial Audio** web app — Tailwind-based glass UI with
+`NowPlayingCanvas`, `GestureLayer`, `RadialActionMenu`, `HarmonicQueueDrawer`,
+`LyricsOverlay`, `SettingsDrawer`, `GestureGuideOverlay`, a `WebAudio`-backed
+`src/audio/AudioEngine.ts`, its own track catalog (`src/data/tracks.ts`) with
+bundled album artwork, palette extraction (`src/utils/colorExtractor.ts`) and
+harmonic mixing (`src/utils/harmonicMix.ts`). The old PETROS handoff module
+(`src/handoff.ts`) was removed by that rebrand — this app is a standalone
+spatial player, so the PETROS handoff contract is no longer part of the web
+build.
 
 ## What is implemented where
 
 | Piece | Location | Status |
 |---|---|---|
+| Aether Spatial Audio UI (authoritative, from `main`) | `src/App.tsx`, `src/components/*`, `src/index.css` | Implemented, authoritative |
+| Web audio engine (Web Audio API, EQ, crossfade) | `src/audio/AudioEngine.ts` | Implemented (from `main`) |
+| Harmonic mixing + tests | `src/utils/harmonicMix.ts` (+ `harmonicMix.test.ts`, `node:test`) | Implemented (from `main`) |
 | Shared playback contract (canonical integer ms) | `src/contracts/playback.ts` | Implemented, tested |
-| Playback controller (single authority) | `src/playback/controller.ts` | Implemented, tested |
-| DOM engine adapter | `src/playback/engine.ts` | Implemented, tested |
-| Host handoff (PETROS -ART) | `src/handoff.ts` | Implemented, tested |
-| Web UI (Oceanic Liquid Glass) | `src/App.tsx`, `src/index.css` | Implemented |
-| Live waveform (Web Audio) | `src/App.tsx` | Implemented, honest: decorative fallback is labeled |
+| Playback controller core (single authority) | `src/playback/controller.ts` + `engine.ts` | Implemented, tested (standalone core for the native families) |
 | Android family (Kotlin + Compose + Media3) | `platforms/android` | Implemented; CI builds + unit tests |
 | Apple family core (Swift package) | `platforms/apple` | Core contract + controller implemented; CI tests |
 | Windows family core (C#) | `platforms/windows` | Core contract + controller implemented; CI tests |
 
 ## Time model
 
-- Domain logic speaks **integer milliseconds** only (`src/contracts/playback.ts`).
-- Seconds exist at exactly two boundaries: the host handoff record (`petros-art.playback.v1`,
-  backward-compatible with PETROS -ART) and the HTML media element API (inside
-  `engine.ts` only). Conversion happens only through `toMs()` / `toSeconds()`.
+- The shared core speaks **integer milliseconds** only (`src/contracts/playback.ts`).
+- The Aether app itself is a self-contained Web Audio synth/stream player that
+  does not consume the shared core yet; the shared core is the contract the
+  Android / Apple / Windows families implement, so all platforms can converge
+  on one behavior definition.
 
-## The playback controller invariants
+## The playback controller invariants (shared core + native families)
 
 1. Exactly one active engine per controller; opening a new source disposes the old one.
-2. A `playing` state is reported **only after the engine confirms playback**; autoplay
-   refusal produces `paused` + a user-facing note, never a fabricated state.
+2. A `playing` state is reported **only after the engine confirms playback**.
 3. Every engine event carries its generation; events from a superseded engine are rejected.
-4. While loading, the **last pending seek wins**; it overrides the resume position.
+4. While loading, the **last pending seek wins**.
 5. Position is persisted on pause, on natural completion (reset to 0) and at most once
-   per second while playing, plus explicitly on `pagehide` and unmount.
+   per second while playing.
 6. Nothing resumes automatically after a permanent failure or explicit user pause.
-
-The same invariants are implemented (and unit-tested) per family:
-`platforms/android/app/src/main/java/app/petros/sound/PlaybackController.kt`,
-`platforms/apple/Sources/AipetrosSoundCore/PlaybackController.swift`,
-`platforms/windows/Aipetros.Contracts/Contracts.cs`.
-
-## Handoff and resume
-
-See `docs/handoff-contract.md`. The previously broken behavior — URL handoffs wrote no
-record, so `savePosition` was a silent no-op — is fixed: `readHandoff()` reconciles the
-URL with the stored record and persists the result.
-
-## Waveform honesty
-
-- `data-viz="decorative"`: fixed curve + CSS animation, labeled *Decorative playback animation*.
-- `data-viz="live"`: real Web Audio frequency data driving the bars, only when the engine
-  loaded **with** a CORS prefix (otherwise reading the signal is forbidden and would mute
-  playback); the fallback path is automatic and labeled *Live amplitude* only when active.
-- No implementation claims to remove ads embedded in streams.
 
 ## Design direction
 
-The web companion keeps the original PETROS design exactly as it exists on the
-repository's latest state (dark navy with amber/cyan accents, `src/index.css`).
-The only addition to the original stylesheet is one rule that suspends the
-decorative wave animation when real Web Audio data is driving it
-(`data-viz="live"`). The Oceanic Liquid Glass direction applies to the native
-families (roadmap), not to the web companion.
+The web app keeps the Aether Spatial Audio design exactly as it exists on `main`
+(deep-space glass surfaces, living ambient palette extracted from the album art,
+spatial-glass tokens with a low-spec/battery-saver fallback). The Oceanic Liquid
+Glass work is scoped to the native families (roadmap), never at the cost of
+changing the web app's look.
+
+## Known limitations (documented honestly)
+
+- `src/utils/harmonicMix.test.ts` runs under `node:test`/`tsx` (its authoring
+  environment), not under the vitest suite yet.
+- `@google/genai`, `express` and `dotenv` are template-era dependencies from the
+  AI Studio baseline; the app does not require an API key to run, but trimming
+  them is pending cleanup work.

@@ -1,0 +1,8 @@
+{
+  "name": "Aether Spatial Audio",
+  "description": "Minimalist luxury spatial-glass music player with adaptive ambient aura, radial gesture controls, and Web Audio harmonic mixing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

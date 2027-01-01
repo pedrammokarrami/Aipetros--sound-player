@@ -1,471 +1,419 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Handoff, leavePlayer, readHandoff, savePosition } from './handoff';
-import { PlaybackController, type ControllerSnapshot } from './playback/controller';
-import { sanitizeCues, toMs, toSeconds, type QueueEntry } from './contracts/playback';
+import { AudioEngine } from './audio/AudioEngine';
+import { GestureGuideOverlay } from './components/GestureGuideOverlay';
+import { GestureLayer } from './components/GestureLayer';
+import { HarmonicQueueDrawer } from './components/HarmonicQueueDrawer';
+import { LyricsOverlay } from './components/LyricsOverlay';
+import { NowPlayingCanvas } from './components/NowPlayingCanvas';
+import { RadialActionMenu } from './components/RadialActionMenu';
+import { SettingsDrawer } from './components/SettingsDrawer';
+import { INITIAL_TRACKS } from './data/tracks';
+import type {
+  ActiveOverlay,
+  AmbientPalette,
+  EqPresetId,
+  HarmonicSuggestion,
+  Track,
+} from './types/audio';
+import { extractAmbientPalette } from './utils/colorExtractor';
+import { rankUpcomingTracks } from './utils/harmonicMix';
 
-const SYNC_KEY = 'petros-art.subtitleSync.v1';
-const BARS = 56;
-
-function clock(totalMs: number | null): string {
-  const safe = totalMs && totalMs > 0 ? Math.floor(totalMs / 1000) : 0;
-  const minutes = Math.floor(safe / 60);
-  const seconds = safe % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
-function readSync(workId: string | undefined): number {
-  if (!workId) return 0;
-  try {
-    const raw = localStorage.getItem(SYNC_KEY);
-    if (!raw) return 0;
-    const all = JSON.parse(raw) as Record<string, number>;
-    const value = Number(all?.[workId]);
-    return Number.isFinite(value) ? Math.round(value * 10) / 10 : 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveSync(workId: string | undefined, sec: number): void {
-  if (!workId) return;
-  try {
-    const raw = localStorage.getItem(SYNC_KEY);
-    const all = raw ? (JSON.parse(raw) as Record<string, number>) : {};
-    if (!sec) delete all[workId];
-    else all[workId] = Math.round(sec * 10) / 10;
-    localStorage.setItem(SYNC_KEY, JSON.stringify(all));
-  } catch {
-    /* this visit keeps the offset only */
-  }
-}
-
-// A legally shareable demo track, so the empty state can be tried in one tap.
-// It opens in place through the same controller — identical to a handoff.
-const DEMO: QueueEntry = {
-  id: 'demo:soundhelix-1',
-  sourceId: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
-  workId: 'demo:soundhelix-1',
-  title: 'SoundHelix Song 1',
-  subtitle: 'Test track · AIPETROS',
-  startAtMs: null,
+const STORAGE_KEYS = {
+  favorites: 'aether_favorites_v1',
+  lowSpec: 'aether_low_spec_v1',
+  eqPreset: 'aether_eq_preset_v1',
+  volume: 'aether_volume_v1',
+  haptics: 'aether_haptics_v1',
+  hints: 'aether_hints_v1',
 };
 
+function readStoredJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export default function App() {
-  const [handoff] = useState<Handoff | null>(() => readHandoff());
-  // Cues live in milliseconds inside the player; seconds stay on the handoff boundary.
-  const [cues] = useState(() => sanitizeCues(handoff?.cues));
-  const [snap, setSnap] = useState<ControllerSnapshot | null>(null);
-  const [subOn, setSubOn] = useState(() => Boolean(handoff?.cues?.length));
-  const [delay, setDelay] = useState(() => readSync(handoff?.workId));
-  const [panelOpen, setPanelOpen] = useState(false);
-  const [vizMode, setVizMode] = useState<'decorative' | 'live'>('decorative');
+  const [tracks, setTracks] = useState<Track[]>(INITIAL_TRACKS);
+  const [currentTrackIndex, setCurrentTrackIndex] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [swipeDirection, setSwipeDirection] = useState(1);
 
-  const controllerRef = useRef<PlaybackController | null>(null);
-  const waveRef = useRef<HTMLDivElement | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const rafRef = useRef(0);
+  const [radialMenuOpen, setRadialMenuOpen] = useState(false);
+  const [activeOverlay, setActiveOverlay] = useState<ActiveOverlay>('none');
 
-  const title = snap?.entry?.title || handoff?.title || 'Nothing is playing';
-  const artist = snap?.entry?.subtitle || handoff?.subtitle || '';
-  const hasTrack = Boolean(handoff?.src || snap?.entry);
-  const status = snap?.status ?? 'idle';
-  const playing = status === 'playing';
-  const currentMs = snap?.positionMs ?? 0;
-  const durationMs = snap?.durationMs ?? null;
-  const ratio = durationMs && durationMs > 0 ? Math.min(1, currentMs / durationMs) : 0;
-
-  // One controller instance; the engine it drives is the only source of truth.
-  useEffect(() => {
-    const controller = new PlaybackController({
-      persist: (record) =>
-        savePosition(
-          record.sourceId,
-          toSeconds(record.positionMs),
-          record.durationMs !== null ? toSeconds(record.durationMs) : undefined
-        ),
-    });
-    controllerRef.current = controller;
-    const unsubscribe = controller.subscribe(setSnap);
-    if (handoff?.src) {
-      controller.open({
-        id: handoff.workId || handoff.src,
-        sourceId: handoff.src,
-        workId: handoff.workId,
-        title: handoff.title,
-        subtitle: handoff.subtitle,
-        poster: handoff.poster,
-        startAtMs: toMs(handoff.startAt),
-      });
-    }
-    const flush = () => controller.flush();
-    window.addEventListener('pagehide', flush);
-    return () => {
-      window.removeEventListener('pagehide', flush);
-      controller.flush();
-      controller.dispose();
-      controllerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const openDemo = () => {
-    controllerRef.current?.open(DEMO);
-  };
-
-  const togglePlay = useCallback(() => {
-    controllerRef.current?.toggle();
-  }, []);
-
-  const seekTo = useCallback((seconds: number) => {
-    controllerRef.current?.seekTo(Math.round(Math.max(0, seconds) * 1000));
-  }, []);
-
-  const step = useCallback((delta: number) => {
-    const controller = controllerRef.current;
-    if (!controller) return;
-    controller.seekTo(Math.max(0, controller.getSnapshot().positionMs + delta * 1000));
-  }, []);
-
-  const changeRate = useCallback((rate: number) => {
-    controllerRef.current?.setRate(rate);
-  }, []);
-  const changeVolume = useCallback((volume: number) => {
-    controllerRef.current?.setVolume(volume);
-  }, []);
-  const changeMuted = useCallback((muted: boolean) => {
-    controllerRef.current?.setMuted(muted);
-  }, []);
-  const changeLoop = useCallback((loop: boolean) => {
-    controllerRef.current?.setLoop(loop);
-  }, []);
-
-  // Keyboard: space plays, arrows seek, M mutes, C toggles the words.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const tag = (event.target as HTMLElement | null)?.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
-      if (event.key === ' ') {
-        event.preventDefault();
-        togglePlay();
-      } else if (event.key === 'ArrowRight') {
-        event.preventDefault();
-        step(5);
-      } else if (event.key === 'ArrowLeft') {
-        event.preventDefault();
-        step(-5);
-      } else if (event.key.toLowerCase() === 'm') {
-        changeMuted(!(snap?.muted ?? false));
-      } else if (event.key.toLowerCase() === 'c') {
-        setSubOn((value) => !value);
-      } else if (event.key === 'Escape') {
-        leavePlayer();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [step, togglePlay, changeMuted, snap?.muted]);
-
-  // System media controls: lock screen, media keys, notification surfaces.
-  useEffect(() => {
-    if (!snap || !('mediaSession' in navigator)) return;
-    const session = navigator.mediaSession;
-    try {
-      session.metadata = new MediaMetadata({
-        title: snap.entry?.title || title,
-        artist: snap.entry?.subtitle || artist,
-        album: 'PETROS -ART',
-        artwork: snap.entry?.poster ? [{ src: snap.entry.poster }] : [],
-      });
-    } catch {
-      /* metadata is best effort */
-    }
-    try {
-      session.setActionHandler('play', () => void controllerRef.current?.play());
-      session.setActionHandler('pause', () => controllerRef.current?.pause());
-      session.setActionHandler('seekbackward', () => step(-15));
-      session.setActionHandler('seekforward', () => step(15));
-      session.setActionHandler('seekto', (details) => {
-        const target = details.seekTime;
-        if (typeof target === 'number') seekTo(target);
-      });
-    } catch {
-      /* not every action exists on every browser */
-    }
-    session.playbackState = playing ? 'playing' : status === 'paused' ? 'paused' : 'none';
-    try {
-      if (durationMs && durationMs > 0) {
-        session.setPositionState({
-          duration: durationMs / 1000,
-          position: Math.min(currentMs / 1000, durationMs / 1000),
-          playbackRate: snap.rate,
-        });
-      }
-    } catch {
-      /* position state is optional */
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap, playing, status, durationMs, currentMs, step, seekTo, title, artist]);
-
-  const cueTimeMs = currentMs - delay * 1000;
-  const liveCue = useMemo(
-    () => (subOn ? cues.find((cue) => cueTimeMs >= cue.startMs && cueTimeMs <= cue.endMs) || null : null),
-    [cueTimeMs, cues, subOn]
+  const [favorites, setFavorites] = useState<string[]>(() =>
+    readStoredJson<string[]>(STORAGE_KEYS.favorites, [])
+  );
+  const [volume, setVolume] = useState<number>(() =>
+    readStoredJson<number>(STORAGE_KEYS.volume, 0.78)
+  );
+  const [eqPreset, setEqPreset] = useState<EqPresetId>(() =>
+    readStoredJson<EqPresetId>(STORAGE_KEYS.eqPreset, 'warm-spatial')
+  );
+  const [adaptiveBalance, setAdaptiveBalance] = useState(0.62);
+  const [lowSpecMode, setLowSpecMode] = useState<boolean>(() =>
+    readStoredJson<boolean>(STORAGE_KEYS.lowSpec, false)
+  );
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(() =>
+    readStoredJson<boolean>(STORAGE_KEYS.haptics, true)
+  );
+  const [showHintsOnCanvas, setShowHintsOnCanvas] = useState<boolean>(() =>
+    readStoredJson<boolean>(STORAGE_KEYS.hints, false)
   );
 
-  const nudge = (amount: number) => {
-    const next = Math.round((delay + amount) * 10) / 10;
-    setDelay(next);
-    saveSync(handoff?.workId, next);
-  };
+  const [autoMixEnabled, setAutoMixEnabled] = useState(true);
+  const [isCrossfading, setIsCrossfading] = useState(false);
+  const [hapticPulseCount, setHapticPulseCount] = useState(0);
+  const [hapticIntensity, setHapticIntensity] = useState(0);
 
-  const syncHere = () => {
-    if (!liveCue) {
-      setPanelOpen(true);
+  const currentTrack = tracks[currentTrackIndex] ?? tracks[0];
+  const [palette, setPalette] = useState<AmbientPalette>(currentTrack.fallbackPalette);
+
+  const audioEngineRef = useRef<AudioEngine | null>(null);
+  if (!audioEngineRef.current) {
+    audioEngineRef.current = new AudioEngine();
+  }
+  const audioEngine = audioEngineRef.current;
+
+  const crossfadeLockRef = useRef(false);
+  const currentTimeRef = useRef(0);
+  currentTimeRef.current = currentTime;
+
+  // Persist user preferences in localStorage
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(favorites));
+      window.localStorage.setItem(STORAGE_KEYS.lowSpec, JSON.stringify(lowSpecMode));
+      window.localStorage.setItem(STORAGE_KEYS.eqPreset, JSON.stringify(eqPreset));
+      window.localStorage.setItem(STORAGE_KEYS.volume, JSON.stringify(volume));
+      window.localStorage.setItem(STORAGE_KEYS.haptics, JSON.stringify(hapticsEnabled));
+      window.localStorage.setItem(STORAGE_KEYS.hints, JSON.stringify(showHintsOnCanvas));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [favorites, lowSpecMode, eqPreset, volume, hapticsEnabled, showHintsOnCanvas]);
+
+  // Extract living ambient palette whenever active track changes
+  useEffect(() => {
+    let cancelled = false;
+    setPalette(currentTrack.fallbackPalette);
+    void extractAmbientPalette(currentTrack.coverUrl, currentTrack.fallbackPalette).then(
+      (extracted) => {
+        if (!cancelled) setPalette(extracted);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [currentTrack]);
+
+  // Sync audio parameters to Web Audio Engine
+  useEffect(() => {
+    audioEngine.setVolume(volume);
+  }, [audioEngine, volume]);
+
+  useEffect(() => {
+    audioEngine.applyEqPreset(eqPreset);
+  }, [audioEngine, eqPreset]);
+
+  useEffect(() => {
+    audioEngine.applyAdaptiveBalance(adaptiveBalance);
+  }, [audioEngine, adaptiveBalance]);
+
+  // Dispose audio engine on unmount
+  useEffect(() => {
+    return () => {
+      audioEngine.dispose();
+    };
+  }, [audioEngine]);
+
+  const handleTogglePlay = useCallback(() => {
+    if (isPlaying) {
+      audioEngine.pause();
+      setIsPlaying(false);
+    } else {
+      audioEngine.resume(currentTrack, currentTimeRef.current);
+      setIsPlaying(true);
+    }
+  }, [audioEngine, currentTrack, isPlaying]);
+
+  const switchTrackByIndex = useCallback(
+    (nextIndex: number, direction: number) => {
+      const wrapped = (nextIndex + tracks.length) % tracks.length;
+      const target = tracks[wrapped];
+      setSwipeDirection(direction);
+      setCurrentTrackIndex(wrapped);
+      setCurrentTime(0);
+      setIsCrossfading(false);
+      crossfadeLockRef.current = false;
+
+      if (isPlaying) {
+        audioEngine.startTrack(target, 0);
+      }
+    },
+    [audioEngine, isPlaying, tracks]
+  );
+
+  const handlePrevTrack = useCallback(() => {
+    if (currentTimeRef.current > 4) {
+      setCurrentTime(0);
+      audioEngine.seek(0);
+      if (isPlaying) audioEngine.startTrack(currentTrack, 0);
       return;
     }
-    const next = Math.round(((currentMs - liveCue.startMs) / 1000) * 10) / 10;
-    setDelay(next);
-    saveSync(handoff?.workId, next);
-  };
+    switchTrackByIndex(currentTrackIndex - 1, -1);
+  }, [audioEngine, currentTrack, currentTrackIndex, isPlaying, switchTrackByIndex]);
 
-  // Real amplitude analysis — only when the engine loaded WITH a CORS prefix, so
-  // the Web Audio graph is allowed to read the signal. Otherwise the wave stays
-  // an explicitly decorative CSS animation; it never claims to be the signal.
-  useEffect(() => {
-    const element = controllerRef.current?.engine?.mediaElement;
-    if (!element || !snap?.corsLoad || !playing || audioCtxRef.current) return;
-    try {
-      const Ctx: typeof AudioContext =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const context = new Ctx();
-      const source = context.createMediaElementSource(element);
-      const analyser = context.createAnalyser();
-      analyser.fftSize = 256;
-      analyser.smoothingTimeConstant = 0.75;
-      source.connect(analyser);
-      analyser.connect(context.destination);
-      audioCtxRef.current = context;
-      analyserRef.current = analyser;
-      setVizMode('live');
-    } catch {
-      setVizMode('decorative');
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snap?.corsLoad, playing]);
+  const handleNextTrack = useCallback(() => {
+    switchTrackByIndex(currentTrackIndex + 1, 1);
+  }, [currentTrackIndex, switchTrackByIndex]);
 
-  // Live loop: real frequency data drives the bar heights through style writes.
-  useEffect(() => {
-    if (vizMode !== 'live') return;
-    const container = waveRef.current;
-    const analyser = analyserRef.current;
-    if (!container || !analyser) return;
-    const data = new Uint8Array(analyser.frequencyBinCount);
-    const tick = () => {
-      analyser.getByteFrequencyData(data);
-      const bars = container.children;
-      const bucket = Math.floor(data.length / bars.length) || 1;
-      for (let i = 0; i < bars.length; i += 1) {
-        let sum = 0;
-        for (let j = 0; j < bucket; j += 1) sum += data[i * bucket + j] || 0;
-        const value = Math.round((sum / bucket / 255) * 100);
-        (bars[i] as HTMLElement).style.height = `${Math.max(8, value)}%`;
-      }
-      rafRef.current = requestAnimationFrame(tick);
-    };
-    rafRef.current = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafRef.current);
-  }, [vizMode]);
-
-  const bars = useMemo(
-    () => Array.from({ length: BARS }, (_, i) => 18 + ((i * 37 + 11) % 64)),
-    []
+  const handleSeek = useCallback(
+    (timeSec: number) => {
+      const clamped = Math.max(0, Math.min(currentTrack.duration, timeSec));
+      setCurrentTime(clamped);
+      audioEngine.seek(clamped);
+    },
+    [audioEngine, currentTrack.duration]
   );
 
+  const handleHarmonicTransition = useCallback(
+    (suggestion: HarmonicSuggestion) => {
+      const targetIdx = tracks.findIndex((t) => t.id === suggestion.track.id);
+      if (targetIdx === -1) return;
+
+      crossfadeLockRef.current = true;
+      setIsCrossfading(true);
+      setSwipeDirection(1);
+      setCurrentTrackIndex(targetIdx);
+      setCurrentTime(0);
+      setIsPlaying(true);
+
+      audioEngine.triggerBeatAlignedCrossfade(
+        suggestion.track,
+        suggestion.recommendedCrossfadeSec
+      );
+
+      window.setTimeout(() => {
+        setIsCrossfading(false);
+        crossfadeLockRef.current = false;
+      }, suggestion.recommendedCrossfadeSec * 1000);
+    },
+    [audioEngine, tracks]
+  );
+
+  // Playback clock + automatic harmonic mix at end of track
+  useEffect(() => {
+    if (!isPlaying) return;
+    let lastTick = performance.now();
+
+    const timer = window.setInterval(() => {
+      const now = performance.now();
+      const deltaSec = (now - lastTick) / 1000;
+      lastTick = now;
+
+      setCurrentTime((prev) => {
+        const next = prev + deltaSec;
+        if (
+          autoMixEnabled &&
+          !crossfadeLockRef.current &&
+          currentTrack.duration - next <= 4.5 &&
+          tracks.length > 1
+        ) {
+          const ranked = rankUpcomingTracks(currentTrack, tracks, 'All');
+          if (ranked[0]) {
+            handleHarmonicTransition(ranked[0]);
+            return 0;
+          }
+        }
+        if (next >= currentTrack.duration) {
+          switchTrackByIndex(currentTrackIndex + 1, 1);
+          return 0;
+        }
+        return next;
+      });
+    }, 200);
+
+    return () => window.clearInterval(timer);
+  }, [
+    autoMixEnabled,
+    currentTrack,
+    currentTrackIndex,
+    handleHarmonicTransition,
+    isPlaying,
+    switchTrackByIndex,
+    tracks,
+  ]);
+
+  const isFavorite = useMemo(
+    () => favorites.includes(currentTrack.id),
+    [favorites, currentTrack.id]
+  );
+
+  const handleToggleFavorite = useCallback(() => {
+    setFavorites((prev) =>
+      prev.includes(currentTrack.id)
+        ? prev.filter((id) => id !== currentTrack.id)
+        : [...prev, currentTrack.id]
+    );
+  }, [currentTrack.id]);
+
+  const handleHapticTransient = useCallback((intensity: number) => {
+    setHapticIntensity(intensity);
+    setHapticPulseCount((c) => c + 1);
+  }, []);
+
+  const handleUploadAudioFile = useCallback(
+    (file: File) => {
+      const objectUrl = URL.createObjectURL(file);
+      const cleanName = file.name.replace(/\.[^/.]+$/, '');
+      const probe = new Audio(objectUrl);
+
+      const finalizeUpload = (durationSec: number) => {
+        const customTrack: Track = {
+          id: `local-${Date.now()}`,
+          title: cleanName || 'Local Spatial Audio',
+          artist: 'Local Library',
+          album: 'Imported File',
+          duration: durationSec > 0 && Number.isFinite(durationSec) ? Math.round(durationSec) : 180,
+          bpm: 116,
+          camelotKey: '8A',
+          musicalKey: 'A Minor',
+          mood: 'Atmospheric',
+          coverUrl: INITIAL_TRACKS[0].coverUrl,
+          fallbackPalette: INITIAL_TRACKS[0].fallbackPalette,
+          synth: INITIAL_TRACKS[0].synth,
+          lyrics: [],
+          isCustomUpload: true,
+          objectUrl,
+        };
+
+        setTracks((prev) => {
+          const next = [...prev, customTrack];
+          setCurrentTrackIndex(next.length - 1);
+          return next;
+        });
+        setCurrentTime(0);
+        setIsPlaying(true);
+        audioEngine.startTrack(customTrack, 0);
+        setActiveOverlay('none');
+      };
+
+      probe.onloadedmetadata = () => finalizeUpload(probe.duration);
+      probe.onerror = () => finalizeUpload(180);
+    },
+    [audioEngine]
+  );
+
+  const toggleOverlay = useCallback((target: ActiveOverlay) => {
+    setActiveOverlay((prev) => (prev === target ? 'none' : target));
+    setRadialMenuOpen(false);
+  }, []);
+
   return (
-    <main className="sp-shell">
-      <div className="sp-glow" aria-hidden="true" />
+    <div
+      data-testid="spatial-app-root"
+      data-playing={isPlaying ? 'true' : 'false'}
+      data-low-spec={lowSpecMode ? 'true' : 'false'}
+      data-track-id={currentTrack.id}
+      className="relative h-[100dvh] w-full overflow-hidden bg-[#06070a] text-white"
+    >
+      <GestureLayer
+        volume={volume}
+        onVolumeChange={setVolume}
+        onPrevTrack={handlePrevTrack}
+        onNextTrack={handleNextTrack}
+        onTogglePlay={handleTogglePlay}
+        onToggleGesturesGuide={() => toggleOverlay('gestures')}
+        onToggleLyrics={() => toggleOverlay('lyrics')}
+        onToggleAiDj={() => toggleOverlay('ai-dj')}
+        onToggleSettings={() => toggleOverlay('settings')}
+        onToggleFavorite={handleToggleFavorite}
+        onToggleRadialMenu={() => setRadialMenuOpen((o) => !o)}
+        isGesturesLocked={activeOverlay !== 'none' || radialMenuOpen}
+      >
+        <NowPlayingCanvas
+          track={currentTrack}
+          palette={palette}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          isFavorite={isFavorite}
+          isCrossfading={isCrossfading}
+          lowSpecMode={lowSpecMode}
+          hapticsEnabled={hapticsEnabled}
+          showHintsOnCanvas={showHintsOnCanvas}
+          swipeDirection={swipeDirection}
+          audioEngine={audioEngine}
+          onTogglePlay={handleTogglePlay}
+          onPrevTrack={handlePrevTrack}
+          onNextTrack={handleNextTrack}
+          onSeek={handleSeek}
+          onHapticTransient={handleHapticTransient}
+        />
+      </GestureLayer>
 
-      <header className="sp-top">
-        <button type="button" className="sp-exit" onClick={leavePlayer}>
-          <span aria-hidden="true">←</span> PETROS -ART
-        </button>
-        <span className="sp-brand">SOUND PLAYER</span>
-      </header>
+      {/* Signature Bottom-Right Luminous Glass Radial Menu */}
+      <RadialActionMenu
+        isOpen={radialMenuOpen}
+        onToggleOpen={() => setRadialMenuOpen((o) => !o)}
+        activeOverlay={activeOverlay}
+        onSelectOverlay={setActiveOverlay}
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
+        accentColor={palette.glow}
+      />
 
-      {!hasTrack ? (
-        <section className="sp-empty">
-          <h1>Nothing is playing</h1>
-          <p>Pick a song, a podcast or a DJ set in PETROS -ART and it opens here in its own player.</p>
-          <button type="button" className="sp-primary" onClick={leavePlayer}>
-            Back to PETROS -ART
-          </button>
-          <button type="button" className="sp-ghost" onClick={openDemo}>
-            Try a demo track
-          </button>
-        </section>
-      ) : (
-        <section className="sp-stage" aria-label="Sound player">
-          <div className="sp-art">
-            {handoff?.poster ? (
-              <img src={handoff.poster} alt="" referrerPolicy="no-referrer" />
-            ) : (
-              <span className="sp-art-mark" aria-hidden="true">
-                ♪
-              </span>
-            )}
-          </div>
+      {/* Hidden On-Demand Spatial Layers */}
+      <HarmonicQueueDrawer
+        isOpen={activeOverlay === 'ai-dj'}
+        onClose={() => setActiveOverlay('none')}
+        currentTrack={currentTrack}
+        catalog={tracks}
+        autoMixEnabled={autoMixEnabled}
+        onToggleAutoMix={() => setAutoMixEnabled((v) => !v)}
+        isCrossfading={isCrossfading}
+        onHarmonicTransition={handleHarmonicTransition}
+        accentColor={palette.glow}
+      />
 
-          <div className="sp-meta">
-            <h1 dir="auto">{title}</h1>
-            {artist ? <p dir="auto">{artist}</p> : null}
-          </div>
+      <LyricsOverlay
+        isOpen={activeOverlay === 'lyrics'}
+        onClose={() => setActiveOverlay('none')}
+        trackTitle={currentTrack.title}
+        artist={currentTrack.artist}
+        lyrics={currentTrack.lyrics}
+        currentTime={currentTime}
+        onSeek={handleSeek}
+      />
 
-          <div
-            ref={waveRef}
-            className={`sp-wave ${playing ? 'is-live' : ''}`}
-            data-viz={vizMode}
-            aria-hidden="true"
-          >
-            {bars.map((height, index) => (
-              <i key={index} style={{ height: `${height}%`, animationDelay: `${(index % 9) * 0.08}s` }} />
-            ))}
-          </div>
+      <SettingsDrawer
+        isOpen={activeOverlay === 'settings'}
+        onClose={() => setActiveOverlay('none')}
+        eqPreset={eqPreset}
+        onSelectEqPreset={setEqPreset}
+        adaptiveBalance={adaptiveBalance}
+        onChangeAdaptiveBalance={setAdaptiveBalance}
+        lowSpecMode={lowSpecMode}
+        onToggleLowSpecMode={() => setLowSpecMode((v) => !v)}
+        onUploadAudioFile={handleUploadAudioFile}
+      />
 
-          <div className="sp-progress">
-            <input
-              type="range"
-              min={0}
-              max={durationMs ? durationMs / 1000 : 0}
-              step={0.1}
-              value={Math.min(currentMs / 1000, durationMs ? durationMs / 1000 : currentMs / 1000)}
-              aria-label="Seek"
-              onChange={(event) => seekTo(Number(event.target.value))}
-              style={{ ['--sp-fill' as string]: `${ratio * 100}%` }}
-            />
-            <div className="sp-times">
-              <span>{clock(currentMs)}</span>
-              <span>{durationMs ? clock(durationMs) : '--:--'}</span>
-            </div>
-          </div>
-
-          <div className="sp-controls">
-            <button type="button" onClick={() => step(-15)} aria-label="Back 15 seconds">
-              −15s
-            </button>
-            <button
-              type="button"
-              className="sp-play"
-              onClick={togglePlay}
-              aria-label={playing ? 'Pause' : 'Play'}
-            >
-              {playing ? '❚❚' : '▶'}
-            </button>
-            <button type="button" onClick={() => step(15)} aria-label="Forward 15 seconds">
-              +15s
-            </button>
-          </div>
-
-          <div className="sp-row">
-            <button
-              type="button"
-              className={snap?.muted ? 'is-on' : ''}
-              onClick={() => changeMuted(!(snap?.muted ?? false))}
-              aria-pressed={snap?.muted ?? false}
-            >
-              {snap?.muted ? 'Muted' : 'Sound'}
-            </button>
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.05}
-              value={snap?.volume ?? 0.9}
-              aria-label="Volume"
-              onChange={(event) => changeVolume(Number(event.target.value))}
-            />
-            <select
-              value={snap?.rate ?? 1}
-              aria-label="Playback speed"
-              onChange={(event) => changeRate(Number(event.target.value) || 1)}
-            >
-              {[0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => (
-                <option key={value} value={value}>
-                  {value}x
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className={snap?.loop ? 'is-on' : ''}
-              onClick={() => changeLoop(!(snap?.loop ?? false))}
-              aria-pressed={snap?.loop ?? false}
-            >
-              Repeat
-            </button>
-            <button
-              type="button"
-              className={subOn ? 'is-on' : ''}
-              onClick={() => {
-                setPanelOpen(true);
-                setSubOn((value) => !value);
-              }}
-              aria-pressed={subOn}
-            >
-              CC
-            </button>
-          </div>
-
-          {subOn && liveCue ? (
-            <p className="sp-cue" dir="auto">
-              {liveCue.translated || liveCue.text}
-            </p>
-          ) : null}
-
-          {panelOpen ? (
-            <div className="sp-panel">
-              <div className="sp-panel-head">
-                <strong>Words &amp; translation</strong>
-                <button type="button" className="sp-ghost" onClick={() => setPanelOpen(false)}>
-                  Close
-                </button>
-              </div>
-              {cues.length ? (
-                <>
-                  <p className="sp-hint">
-                    {cues.length} lines are ready in the language you chose in PETROS -ART. Sync is kept for this
-                    track.
-                  </p>
-                  <div className="sp-row">
-                    <span className="sp-label">Sync</span>
-                    <button type="button" onClick={() => nudge(-0.5)}>−0.5s</button>
-                    <button type="button" onClick={() => nudge(-0.1)}>−0.1s</button>
-                    <span className="sp-chip">
-                      {delay > 0 ? '+' : ''}
-                      {delay}s
-                    </span>
-                    <button type="button" onClick={() => nudge(0.1)}>+0.1s</button>
-                    <button type="button" onClick={() => nudge(0.5)}>+0.5s</button>
-                    <button type="button" className="sp-sync" onClick={syncHere}>
-                      Sync here
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <p className="sp-hint">
-                  No lines came with this track. Open it in PETROS -ART, choose a language in CC and the words are
-                  carried here.
-                </p>
-              )}
-            </div>
-          ) : null}
-
-          <p className="sp-note" role="status">
-            {snap?.note}
-          </p>
-        </section>
-      )}
-    </main>
+      <GestureGuideOverlay
+        isOpen={activeOverlay === 'gestures'}
+        onClose={() => setActiveOverlay('none')}
+        showHintsOnCanvas={showHintsOnCanvas}
+        onToggleHintsOnCanvas={() => setShowHintsOnCanvas((v) => !v)}
+        hapticsEnabled={hapticsEnabled}
+        onToggleHaptics={() => setHapticsEnabled((v) => !v)}
+        hapticPulseCount={hapticPulseCount}
+        hapticIntensity={hapticIntensity}
+        accentColor={palette.accent}
+      />
+    </div>
   );
 }
