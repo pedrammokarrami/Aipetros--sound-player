@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioEngine } from './audio/AudioEngine';
+import { BottomLeftActions } from './components/BottomLeftActions';
 import { GestureGuideOverlay } from './components/GestureGuideOverlay';
 import { GestureLayer } from './components/GestureLayer';
 import { HarmonicQueueDrawer } from './components/HarmonicQueueDrawer';
@@ -29,6 +30,9 @@ const STORAGE_KEYS = {
   haptics: 'aether_haptics_v1',
   hints: 'aether_hints_v1',
 };
+
+const LYRIC_TRANSLATION_CACHE_KEY = 'aether_lyric_translation_v1';
+const LYRIC_SOURCE_LANGUAGE = 'en';
 
 function readStoredJson<T>(key: string, fallback: T): T {
   try {
@@ -77,6 +81,18 @@ export default function App() {
   const [hapticPulseCount, setHapticPulseCount] = useState(0);
   const [hapticIntensity, setHapticIntensity] = useState(0);
 
+  const [translatedLyrics, setTranslatedLyrics] = useState<{
+    lang: string;
+    langLabel: string;
+    lines: string[];
+  } | null>(null);
+  const [translationStatus, setTranslationStatus] = useState<{
+    status: 'idle' | 'loading' | 'error' | 'done';
+    done?: number;
+    total?: number;
+    message?: string;
+  }>({ status: 'idle' });
+
   const currentTrack = tracks[currentTrackIndex] ?? tracks[0];
   const [palette, setPalette] = useState<AmbientPalette>(currentTrack.fallbackPalette);
 
@@ -118,6 +134,12 @@ export default function App() {
       cancelled = true;
     };
   }, [currentTrack]);
+
+  // A fresh track starts with its original lyrics again.
+  useEffect(() => {
+    setTranslatedLyrics(null);
+    setTranslationStatus({ status: 'idle' });
+  }, [currentTrack.id]);
 
   // Sync audio parameters to Web Audio Engine
   useEffect(() => {
@@ -314,6 +336,63 @@ export default function App() {
     setHapticPulseCount((c) => c + 1);
   }, []);
 
+  /** Translate the lyrics line by line (cached per track + language). */
+  const handleTranslateLyrics = useCallback(
+    async (langCode: string, langLabel: string) => {
+      const lines = currentTrack.lyrics;
+      if (!lines.length) return;
+
+      const cache = readStoredJson<Record<string, Record<string, string[]>>>(
+        LYRIC_TRANSLATION_CACHE_KEY,
+        {}
+      );
+      const cached = cache[currentTrack.id]?.[langCode];
+      if (cached) {
+        setTranslatedLyrics({ lang: langCode, langLabel, lines: cached });
+        setTranslationStatus({ status: 'done' });
+        return;
+      }
+
+      setTranslationStatus({ status: 'loading', done: 0, total: lines.length });
+      const translated: string[] = [];
+      try {
+        for (let index = 0; index < lines.length; index += 1) {
+          const response = await fetch(
+            `https://api.mymemory.translated.net/get?q=${encodeURIComponent(lines[index].text)}&langpair=${LYRIC_SOURCE_LANGUAGE}|${langCode}`
+          );
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const data = (await response.json()) as {
+            responseData?: { translatedText?: unknown };
+          };
+          const text = data.responseData?.translatedText;
+          translated.push(typeof text === 'string' && text ? text : lines[index].text);
+          setTranslationStatus({ status: 'loading', done: index + 1, total: lines.length });
+        }
+      } catch {
+        setTranslationStatus({
+          status: 'error',
+          message: 'The translation service did not answer. Try again.',
+        });
+        return;
+      }
+
+      cache[currentTrack.id] = { ...(cache[currentTrack.id] ?? {}), [langCode]: translated };
+      try {
+        window.localStorage.setItem(LYRIC_TRANSLATION_CACHE_KEY, JSON.stringify(cache));
+      } catch {
+        // Cache is best effort
+      }
+      setTranslatedLyrics({ lang: langCode, langLabel, lines: translated });
+      setTranslationStatus({ status: 'done' });
+    },
+    [currentTrack]
+  );
+
+  const handleClearTranslation = useCallback(() => {
+    setTranslatedLyrics(null);
+    setTranslationStatus({ status: 'idle' });
+  }, []);
+
   const handleUploadAudioFile = useCallback(
     (file: File) => {
       const objectUrl = URL.createObjectURL(file);
@@ -455,6 +534,20 @@ export default function App() {
         lyrics={currentTrack.lyrics}
         currentTime={currentTime}
         onSeek={handleSeek}
+        translatedLines={translatedLyrics?.lines}
+        translationLang={translatedLyrics?.langLabel}
+      />
+
+      {/* Bottom-left glass orbs: live lyrics + translate menu */}
+      <BottomLeftActions
+        isLyricsOpen={activeOverlay === 'lyrics'}
+        onToggleLyrics={() => toggleOverlay('lyrics')}
+        accentColor={palette.glow}
+        hasLyrics={currentTrack.lyrics.length > 0}
+        translationStatus={translationStatus}
+        appliedLangLabel={translatedLyrics?.langLabel ?? null}
+        onTranslate={handleTranslateLyrics}
+        onClearTranslation={handleClearTranslation}
       />
 
       <SettingsDrawer

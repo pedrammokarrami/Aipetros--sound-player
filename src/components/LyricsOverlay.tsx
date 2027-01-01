@@ -12,6 +12,9 @@ interface LyricsOverlayProps {
   lyrics: LyricLine[];
   currentTime: number;
   onSeek: (timeSec: number) => void;
+  /** Optional per-line translation shown under each original line. */
+  translatedLines?: string[];
+  translationLang?: string;
 }
 
 export function LyricsOverlay({
@@ -22,6 +25,8 @@ export function LyricsOverlay({
   lyrics,
   currentTime,
   onSeek,
+  translatedLines,
+  translationLang,
 }: LyricsOverlayProps) {
   const activeIndex = useMemo(
     () => findActiveLyricIndex(lyrics, currentTime),
@@ -62,6 +67,7 @@ export function LyricsOverlay({
               </div>
               <p className="mt-0.5 truncate text-xs text-white/60">
                 {trackTitle} · {artist}
+                {translatedLines && translationLang ? ` · ${translationLang}` : ''}
               </p>
             </div>
 
@@ -107,7 +113,32 @@ export function LyricsOverlay({
                         isActive ? 'font-semibold text-white' : 'font-normal'
                       }`}
                     >
-                      {line.text}
+                      {isActive ? (
+                        <motion.span
+                          key={`live-${index}`}
+                          initial={{ opacity: 0.25, y: 4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.4, ease: 'easeOut' }}
+                          className="inline-block"
+                          data-testid="live-lyric-line"
+                        >
+                          {line.text}
+                          {translatedLines?.[index] ? (
+                            <span className="mt-0.5 block text-[12px] font-normal leading-snug text-white/75">
+                              {translatedLines[index]}
+                            </span>
+                          ) : null}
+                        </motion.span>
+                      ) : (
+                        <>
+                          {line.text}
+                          {translatedLines?.[index] ? (
+                            <span className="mt-0.5 block text-[12px] font-normal leading-snug text-white/55">
+                              {translatedLines[index]}
+                            </span>
+                          ) : null}
+                        </>
+                      )}
                     </span>
                   </button>
                 );
