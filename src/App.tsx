@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HandoffCue, leavePlayer, readHandoff, savePosition } from './handoff';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Handoff, leavePlayer, readHandoff, savePosition } from './handoff';
+import { PlaybackController, type ControllerSnapshot } from './playback/controller';
+import { sanitizeCues, toMs, toSeconds } from './contracts/playback';
 
 const SYNC_KEY = 'petros-art.subtitleSync.v1';
 const BARS = 56;
 
-function clock(totalSeconds: number): string {
-  const safe = Number.isFinite(totalSeconds) && totalSeconds > 0 ? Math.floor(totalSeconds) : 0;
+function clock(totalMs: number | null): string {
+  const safe = totalMs && totalMs > 0 ? Math.floor(totalMs / 1000) : 0;
   const minutes = Math.floor(safe / 60);
   const seconds = safe % 60;
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
@@ -38,115 +40,90 @@ function saveSync(workId: string | undefined, sec: number): void {
 }
 
 export default function App() {
-  const [handoff] = useState(() => readHandoff());
-  const [playing, setPlaying] = useState(false);
-  const [current, setCurrent] = useState(0);
-  const [duration, setDuration] = useState(0);
-  const [volume, setVolume] = useState(0.9);
-  const [muted, setMuted] = useState(false);
-  const [rate, setRate] = useState(1);
-  const [looping, setLooping] = useState(false);
-  const [cues, setCues] = useState<HandoffCue[]>(() => handoff?.cues || []);
+  const [handoff] = useState<Handoff | null>(() => readHandoff());
+  // Cues live in milliseconds inside the player; seconds stay on the handoff boundary.
+  const [cues] = useState(() => sanitizeCues(handoff?.cues));
+  const [snap, setSnap] = useState<ControllerSnapshot | null>(null);
   const [subOn, setSubOn] = useState(() => Boolean(handoff?.cues?.length));
   const [delay, setDelay] = useState(() => readSync(handoff?.workId));
   const [panelOpen, setPanelOpen] = useState(false);
-  const [note, setNote] = useState('');
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const lastSavedRef = useRef(-1);
+  const [vizMode, setVizMode] = useState<'decorative' | 'live'>('decorative');
+
+  const controllerRef = useRef<PlaybackController | null>(null);
+  const waveRef = useRef<HTMLDivElement | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef(0);
 
   const title = handoff?.title || 'Nothing is playing';
   const artist = handoff?.subtitle || '';
   const hasTrack = Boolean(handoff?.src);
+  const status = snap?.status ?? 'idle';
+  const playing = status === 'playing';
+  const currentMs = snap?.positionMs ?? 0;
+  const durationMs = snap?.durationMs ?? null;
+  const ratio = durationMs && durationMs > 0 ? Math.min(1, currentMs / durationMs) : 0;
 
-  // The player opens on the track that was pressed, from the second it stopped.
+  // One controller instance; the engine it drives is the only source of truth.
   useEffect(() => {
-    const element = audioRef.current;
-    if (!element || !handoff?.src) return;
-    setNote('Starting the track…');
-    const start = () => {
-      if (handoff.startAt && handoff.startAt > 0) {
-        try {
-          element.currentTime = handoff.startAt;
-        } catch {
-          /* not seekable yet */
-        }
-      }
-      const attempt = element.play();
-      if (attempt && typeof attempt.then === 'function') {
-        attempt
-          .then(() => {
-            setPlaying(true);
-            setNote('');
-          })
-          .catch(() => {
-            setPlaying(false);
-            setNote('Tap play to hear the track.');
-          });
-      }
-    };
-    if (element.readyState >= 1) start();
-    else element.addEventListener('loadedmetadata', start, { once: true });
-    return () => element.removeEventListener('loadedmetadata', start);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handoff?.src]);
-
-  // Leaving the page while the track plays still remembers the second it reached.
-  const positionRef = useRef({ at: 0, length: 0 });
-  positionRef.current = { at: current, length: duration };
-  useEffect(() => {
-    return () => savePosition(handoff?.src || '', positionRef.current.at, positionRef.current.length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const togglePlay = useCallback(async () => {
-    const element = audioRef.current;
-    if (!element) return;
-    if (element.paused) {
-      try {
-        await element.play();
-        setPlaying(true);
-        setNote('');
-      } catch {
-        setNote('The track could not start on this device.');
-      }
-    } else {
-      element.pause();
-      setPlaying(false);
+    const controller = new PlaybackController({
+      persist: (record) =>
+        savePosition(
+          record.sourceId,
+          toSeconds(record.positionMs),
+          record.durationMs !== null ? toSeconds(record.durationMs) : undefined
+        ),
+    });
+    controllerRef.current = controller;
+    const unsubscribe = controller.subscribe(setSnap);
+    if (handoff?.src) {
+      controller.open({
+        id: handoff.workId || handoff.src,
+        sourceId: handoff.src,
+        workId: handoff.workId,
+        title: handoff.title,
+        subtitle: handoff.subtitle,
+        poster: handoff.poster,
+        startAtMs: toMs(handoff.startAt),
+      });
     }
+    const flush = () => controller.flush();
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      controller.flush();
+      controller.dispose();
+      controllerRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const seekTo = useCallback(
-    (seconds: number) => {
-      const element = audioRef.current;
-      if (!element) return;
-      const max = duration || element.duration || 0;
-      const next = Math.max(0, Math.min(Number.isFinite(max) ? max : seconds, seconds));
-      try {
-        element.currentTime = next;
-      } catch {
-        /* not seekable yet */
-      }
-      setCurrent(next);
-    },
-    [duration]
-  );
+  const togglePlay = useCallback(() => {
+    controllerRef.current?.toggle();
+  }, []);
 
-  const step = useCallback(
-    (delta: number) => {
-      const element = audioRef.current;
-      seekTo((element ? element.currentTime : current) + delta);
-    },
-    [current, seekTo]
-  );
+  const seekTo = useCallback((seconds: number) => {
+    controllerRef.current?.seekTo(Math.round(Math.max(0, seconds) * 1000));
+  }, []);
 
-  useEffect(() => {
-    const element = audioRef.current;
-    if (!element) return;
-    element.volume = volume;
-    element.muted = muted;
-    element.playbackRate = rate;
-    element.loop = looping;
-  }, [volume, muted, rate, looping]);
+  const step = useCallback((delta: number) => {
+    const controller = controllerRef.current;
+    if (!controller) return;
+    controller.seekTo(Math.max(0, controller.getSnapshot().positionMs + delta * 1000));
+  }, []);
+
+  const changeRate = useCallback((rate: number) => {
+    controllerRef.current?.setRate(rate);
+  }, []);
+  const changeVolume = useCallback((volume: number) => {
+    controllerRef.current?.setVolume(volume);
+  }, []);
+  const changeMuted = useCallback((muted: boolean) => {
+    controllerRef.current?.setMuted(muted);
+  }, []);
+  const changeLoop = useCallback((loop: boolean) => {
+    controllerRef.current?.setLoop(loop);
+  }, []);
 
   // Keyboard: space plays, arrows seek, M mutes, C toggles the words.
   useEffect(() => {
@@ -155,7 +132,7 @@ export default function App() {
       if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
       if (event.key === ' ') {
         event.preventDefault();
-        void togglePlay();
+        togglePlay();
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
         step(5);
@@ -163,7 +140,7 @@ export default function App() {
         event.preventDefault();
         step(-5);
       } else if (event.key.toLowerCase() === 'm') {
-        setMuted((value) => !value);
+        changeMuted(!(snap?.muted ?? false));
       } else if (event.key.toLowerCase() === 'c') {
         setSubOn((value) => !value);
       } else if (event.key === 'Escape') {
@@ -172,7 +149,54 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [step, togglePlay]);
+  }, [step, togglePlay, changeMuted, snap?.muted]);
+
+  // System media controls: lock screen, media keys, notification surfaces.
+  useEffect(() => {
+    if (!snap || !('mediaSession' in navigator)) return;
+    const session = navigator.mediaSession;
+    try {
+      session.metadata = new MediaMetadata({
+        title: snap.entry?.title || title,
+        artist: snap.entry?.subtitle || artist,
+        album: 'PETROS -ART',
+        artwork: snap.entry?.poster ? [{ src: snap.entry.poster }] : [],
+      });
+    } catch {
+      /* metadata is best effort */
+    }
+    try {
+      session.setActionHandler('play', () => void controllerRef.current?.play());
+      session.setActionHandler('pause', () => controllerRef.current?.pause());
+      session.setActionHandler('seekbackward', () => step(-15));
+      session.setActionHandler('seekforward', () => step(15));
+      session.setActionHandler('seekto', (details) => {
+        const target = details.seekTime;
+        if (typeof target === 'number') seekTo(target);
+      });
+    } catch {
+      /* not every action exists on every browser */
+    }
+    session.playbackState = playing ? 'playing' : status === 'paused' ? 'paused' : 'none';
+    try {
+      if (durationMs && durationMs > 0) {
+        session.setPositionState({
+          duration: durationMs / 1000,
+          position: Math.min(currentMs / 1000, durationMs / 1000),
+          playbackRate: snap.rate,
+        });
+      }
+    } catch {
+      /* position state is optional */
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap, playing, status, durationMs, currentMs, step, seekTo, title, artist]);
+
+  const cueTimeMs = currentMs - delay * 1000;
+  const liveCue = useMemo(
+    () => (subOn ? cues.find((cue) => cueTimeMs >= cue.startMs && cueTimeMs <= cue.endMs) || null : null),
+    [cueTimeMs, cues, subOn]
+  );
 
   const nudge = (amount: number) => {
     const next = Math.round((delay + amount) * 10) / 10;
@@ -180,28 +204,69 @@ export default function App() {
     saveSync(handoff?.workId, next);
   };
 
-  const cueTime = current - delay;
-  const liveCue = useMemo(
-    () => (subOn ? cues.find((cue) => cueTime >= cue.start && cueTime <= cue.end) || null : null),
-    [cueTime, cues, subOn]
-  );
-
   const syncHere = () => {
     if (!liveCue) {
-      setNote('Play until a line you know is on screen, then tap Sync here.');
+      setPanelOpen(true);
       return;
     }
-    const next = Math.round((current - liveCue.start) * 10) / 10;
+    const next = Math.round(((currentMs - liveCue.startMs) / 1000) * 10) / 10;
     setDelay(next);
     saveSync(handoff?.workId, next);
-    setNote(`Synced on this line at ${clock(current)}.`);
   };
+
+  // Real amplitude analysis — only when the engine loaded WITH a CORS prefix, so
+  // the Web Audio graph is allowed to read the signal. Otherwise the wave stays
+  // an explicitly decorative CSS animation; it never claims to be the signal.
+  useEffect(() => {
+    const element = controllerRef.current?.engine?.mediaElement;
+    if (!element || !snap?.corsLoad || !playing || audioCtxRef.current) return;
+    try {
+      const Ctx: typeof AudioContext =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const context = new Ctx();
+      const source = context.createMediaElementSource(element);
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.75;
+      source.connect(analyser);
+      analyser.connect(context.destination);
+      audioCtxRef.current = context;
+      analyserRef.current = analyser;
+      setVizMode('live');
+    } catch {
+      setVizMode('decorative');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap?.corsLoad, playing]);
+
+  // Live loop: real frequency data drives the bar heights through style writes.
+  useEffect(() => {
+    if (vizMode !== 'live') return;
+    const container = waveRef.current;
+    const analyser = analyserRef.current;
+    if (!container || !analyser) return;
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const tick = () => {
+      analyser.getByteFrequencyData(data);
+      const bars = container.children;
+      const bucket = Math.floor(data.length / bars.length) || 1;
+      for (let i = 0; i < bars.length; i += 1) {
+        let sum = 0;
+        for (let j = 0; j < bucket; j += 1) sum += data[i * bucket + j] || 0;
+        const value = Math.round((sum / bucket / 255) * 100);
+        (bars[i] as HTMLElement).style.height = `${Math.max(8, value)}%`;
+      }
+      rafRef.current = requestAnimationFrame(tick);
+    };
+    rafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafRef.current);
+  }, [vizMode]);
 
   const bars = useMemo(
     () => Array.from({ length: BARS }, (_, i) => 18 + ((i * 37 + 11) % 64)),
     []
   );
-  const ratio = duration > 0 ? Math.min(1, current / duration) : 0;
 
   return (
     <main className="sp-shell">
@@ -239,7 +304,13 @@ export default function App() {
             {artist ? <p dir="auto">{artist}</p> : null}
           </div>
 
-          <div className={`sp-wave ${playing ? 'is-live' : ''}`} aria-hidden="true">
+          <div
+            ref={waveRef}
+            className={`sp-wave ${playing ? 'is-live' : ''}`}
+            data-viz={vizMode}
+            title={vizMode === 'live' ? 'Live amplitude' : 'Decorative playback animation'}
+            aria-hidden="true"
+          >
             {bars.map((height, index) => (
               <i key={index} style={{ height: `${height}%`, animationDelay: `${(index % 9) * 0.08}s` }} />
             ))}
@@ -249,16 +320,17 @@ export default function App() {
             <input
               type="range"
               min={0}
-              max={duration || 0}
+              max={durationMs ? durationMs / 1000 : 0}
               step={0.1}
-              value={Math.min(current, duration || current || 0)}
+              value={Math.min(currentMs / 1000, durationMs ? durationMs / 1000 : currentMs / 1000)}
               aria-label="Seek"
+              aria-valuetext={`${clock(currentMs)} of ${clock(durationMs)}`}
               onChange={(event) => seekTo(Number(event.target.value))}
               style={{ ['--sp-fill' as string]: `${ratio * 100}%` }}
             />
             <div className="sp-times">
-              <span>{clock(current)}</span>
-              <span>{duration ? clock(duration) : '--:--'}</span>
+              <span>{clock(currentMs)}</span>
+              <span>{durationMs ? clock(durationMs) : '--:--'}</span>
             </div>
           </div>
 
@@ -269,8 +341,9 @@ export default function App() {
             <button
               type="button"
               className="sp-play"
-              onClick={() => void togglePlay()}
+              onClick={togglePlay}
               aria-label={playing ? 'Pause' : 'Play'}
+              disabled={!hasTrack}
             >
               {playing ? '❚❚' : '▶'}
             </button>
@@ -282,25 +355,25 @@ export default function App() {
           <div className="sp-row">
             <button
               type="button"
-              className={muted ? 'is-on' : ''}
-              onClick={() => setMuted((value) => !value)}
-              aria-pressed={muted}
+              className={snap?.muted ? 'is-on' : ''}
+              onClick={() => changeMuted(!(snap?.muted ?? false))}
+              aria-pressed={snap?.muted ?? false}
             >
-              {muted ? 'Muted' : 'Sound'}
+              {snap?.muted ? 'Muted' : 'Sound'}
             </button>
             <input
               type="range"
               min={0}
               max={1}
               step={0.05}
-              value={volume}
+              value={snap?.volume ?? 0.9}
               aria-label="Volume"
-              onChange={(event) => setVolume(Number(event.target.value))}
+              onChange={(event) => changeVolume(Number(event.target.value))}
             />
             <select
-              value={rate}
+              value={snap?.rate ?? 1}
               aria-label="Playback speed"
-              onChange={(event) => setRate(Number(event.target.value) || 1)}
+              onChange={(event) => changeRate(Number(event.target.value) || 1)}
             >
               {[0.75, 1, 1.25, 1.5, 1.75, 2].map((value) => (
                 <option key={value} value={value}>
@@ -310,9 +383,9 @@ export default function App() {
             </select>
             <button
               type="button"
-              className={looping ? 'is-on' : ''}
-              onClick={() => setLooping((value) => !value)}
-              aria-pressed={looping}
+              className={snap?.loop ? 'is-on' : ''}
+              onClick={() => changeLoop(!(snap?.loop ?? false))}
+              aria-pressed={snap?.loop ?? false}
             >
               Repeat
             </button>
@@ -374,42 +447,8 @@ export default function App() {
           ) : null}
 
           <p className="sp-note" role="status">
-            {note}
+            {snap?.note}
           </p>
-
-          <audio
-            ref={audioRef}
-            src={handoff?.src}
-            preload="metadata"
-            onTimeUpdate={(event) => {
-              const at = event.currentTarget.currentTime;
-              setCurrent(at);
-              // Once a second is plenty to remember where the track is.
-              const stamp = Math.floor(at);
-              if (stamp !== lastSavedRef.current) {
-                lastSavedRef.current = stamp;
-                savePosition(handoff?.src || '', at, event.currentTarget.duration);
-              }
-            }}
-            onLoadedMetadata={(event) => {
-              const value = event.currentTarget.duration;
-              if (Number.isFinite(value) && value > 0) setDuration(value);
-            }}
-            onPlay={() => setPlaying(true)}
-            onPause={() => {
-              setPlaying(false);
-              const element = audioRef.current;
-              if (element) savePosition(handoff?.src || '', element.currentTime, element.duration);
-            }}
-            onEnded={() => {
-              setPlaying(false);
-              savePosition(handoff?.src || '', 0, audioRef.current?.duration);
-            }}
-            onError={() => {
-              setNote('This track did not answer. Go back and pick it again.');
-              setPlaying(false);
-            }}
-          />
         </section>
       )}
     </main>
