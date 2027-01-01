@@ -92,6 +92,24 @@ export function readHandoff(): Handoff | null {
   }
 }
 
+/** The player writes where the track has reached, so PETROS -ART resumes from there. */
+export function savePosition(src: string, seconds: number, durationSec?: number): void {
+  try {
+    const raw = localStorage.getItem(HANDOFF_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Handoff;
+    if (!parsed || parsed.src !== src) return;
+    parsed.startAt = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 0;
+    if (durationSec && Number.isFinite(durationSec) && durationSec > 0) {
+      parsed.durationSec = Math.round(durationSec);
+    }
+    parsed.at = Date.now();
+    localStorage.setItem(HANDOFF_KEY, JSON.stringify(parsed));
+  } catch {
+    /* the position is not stored on a private page */
+  }
+}
+
 /** Back to the PETROS -ART page that opened this player. */
 export function leavePlayer(): void {
   if (window.history.length > 1) {

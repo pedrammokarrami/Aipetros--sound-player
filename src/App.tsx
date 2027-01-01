@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HandoffCue, leavePlayer, readHandoff } from './handoff';
+import { HandoffCue, leavePlayer, readHandoff, savePosition } from './handoff';
 
 const SYNC_KEY = 'petros-art.subtitleSync.v1';
 const BARS = 56;
@@ -52,6 +52,7 @@ export default function App() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [note, setNote] = useState('');
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const lastSavedRef = useRef(-1);
 
   const title = handoff?.title || 'Nothing is playing';
   const artist = handoff?.subtitle || '';
@@ -88,6 +89,14 @@ export default function App() {
     return () => element.removeEventListener('loadedmetadata', start);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [handoff?.src]);
+
+  // Leaving the page while the track plays still remembers the second it reached.
+  const positionRef = useRef({ at: 0, length: 0 });
+  positionRef.current = { at: current, length: duration };
+  useEffect(() => {
+    return () => savePosition(handoff?.src || '', positionRef.current.at, positionRef.current.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const togglePlay = useCallback(async () => {
     const element = audioRef.current;
@@ -372,14 +381,30 @@ export default function App() {
             ref={audioRef}
             src={handoff?.src}
             preload="metadata"
-            onTimeUpdate={(event) => setCurrent(event.currentTarget.currentTime)}
+            onTimeUpdate={(event) => {
+              const at = event.currentTarget.currentTime;
+              setCurrent(at);
+              // Once a second is plenty to remember where the track is.
+              const stamp = Math.floor(at);
+              if (stamp !== lastSavedRef.current) {
+                lastSavedRef.current = stamp;
+                savePosition(handoff?.src || '', at, event.currentTarget.duration);
+              }
+            }}
             onLoadedMetadata={(event) => {
               const value = event.currentTarget.duration;
               if (Number.isFinite(value) && value > 0) setDuration(value);
             }}
             onPlay={() => setPlaying(true)}
-            onPause={() => setPlaying(false)}
-            onEnded={() => setPlaying(false)}
+            onPause={() => {
+              setPlaying(false);
+              const element = audioRef.current;
+              if (element) savePosition(handoff?.src || '', element.currentTime, element.duration);
+            }}
+            onEnded={() => {
+              setPlaying(false);
+              savePosition(handoff?.src || '', 0, audioRef.current?.duration);
+            }}
             onError={() => {
               setNote('This track did not answer. Go back and pick it again.');
               setPlaying(false);
