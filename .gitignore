@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.gradle/
+build/
+platforms/android/local.properties
+platforms/android/app/build/
+platforms/android/build/
+platforms/windows/bin/
+platforms/windows/obj/
+*.user
