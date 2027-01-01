@@ -52,6 +52,7 @@ export function AdaptiveAuraVisualizer({
     let prevBass = 0;
     let smoothEnergy = 0;
     let phase = 0;
+    let smoothAmp: number[] = [];
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -151,51 +152,73 @@ export function AdaptiveAuraVisualizer({
         return;
       }
 
-      // Harmonic radial spectrum wave ring behind artwork (symmetrically mirrored for seamless loop)
+      // Liquid audio aura: amplitude is smoothed per sample point (neighbors +
+      // exponential smoothing over time), then drawn as a quadratic-smoothed
+      // closed loop — a living liquid surface, never a polygon with corners.
       const binCount = metrics.bins.length || 64;
       const maxUsableBin = Math.max(8, Math.floor(binCount * 0.6));
-      const samplePoints = 96;
+      const samplePoints = 128;
       const innerRing = minDim * 0.31;
+
+      if (smoothAmp.length !== samplePoints) smoothAmp = new Array(samplePoints).fill(0);
+
+      const points: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < samplePoints; i += 1) {
+        const progress = i / samplePoints;
+        const t = progress * Math.PI * 2;
+        const mirror = 1 - Math.abs(progress * 2 - 1); // 0 -> 1 -> 0 seamlessly
+        const binIdx = Math.min(maxUsableBin - 1, Math.floor(mirror * (maxUsableBin - 1)));
+        const target = playing ? metrics.bins[binIdx] / 255 : 0;
+        const neighborBin = Math.min(maxUsableBin - 1, binIdx + 1);
+        const blended = (target * 2 + metrics.bins[neighborBin] / 255) / 3;
+        smoothAmp[i] += (blended - smoothAmp[i]) * Math.min(1, dt * 9);
+        const wave =
+          Math.sin(t * 3 + phase) * minDim * 0.012 +
+          Math.cos(t * 5 - phase * 0.7) * minDim * 0.008;
+        const r = innerRing + wave + smoothAmp[i] * minDim * 0.1;
+        points.push({ x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r });
+      }
+
+      const drawLiquidLoop = (pts: Array<{ x: number; y: number }>) => {
+        const last = pts.length - 1;
+        ctx.beginPath();
+        ctx.moveTo((pts[last].x + pts[0].x) / 2, (pts[last].y + pts[0].y) / 2);
+        for (let i = 0; i < last; i += 1) {
+          const mx = (pts[i].x + pts[i + 1].x) / 2;
+          const my = (pts[i].y + pts[i + 1].y) / 2;
+          ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+        }
+        ctx.quadraticCurveTo(
+          pts[last].x,
+          pts[last].y,
+          (pts[last].x + pts[0].x) / 2,
+          (pts[last].y + pts[0].y) / 2
+        );
+        ctx.closePath();
+      };
 
       ctx.save();
       ctx.strokeStyle = curPalette.accent;
-      ctx.lineWidth = Math.max(1.5, minDim * 0.0038);
+      ctx.lineWidth = Math.max(1.5, minDim * 0.004);
       ctx.globalAlpha = playing ? 0.52 + smoothEnergy * 0.38 : 0.2;
-
-      ctx.beginPath();
-      for (let i = 0; i <= samplePoints; i++) {
-        const progress = (i % samplePoints) / samplePoints;
-        const t = progress * Math.PI * 2;
-        const mirror = 1 - Math.abs(progress * 2 - 1); // 0 -> 1 -> 0 seamlessly
-        const binIdx = Math.min(maxUsableBin - 1, Math.floor(mirror * maxUsableBin));
-        const amp = playing ? metrics.bins[binIdx] / 255 : 0;
-        const wave =
-          Math.sin(t * 3 + phase) * minDim * 0.011 +
-          Math.cos(t * 5 - phase * 0.7) * minDim * 0.007;
-        const r = innerRing + wave + amp * minDim * 0.075;
-        const x = cx + Math.cos(t) * r;
-        const y = cy + Math.sin(t) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.closePath();
+      ctx.shadowColor = curPalette.accent;
+      ctx.shadowBlur = minDim * 0.018;
+      drawLiquidLoop(points);
       ctx.stroke();
 
-      // Secondary luminous fine outer filament
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = Math.max(1, minDim * 0.002);
-      ctx.globalAlpha = playing ? 0.35 + metrics.treble * 0.35 : 0.12;
-      ctx.beginPath();
-      for (let i = 0; i <= samplePoints; i++) {
+      // Secondary luminous fine outer filament (same liquid smoothing)
+      const outerPoints: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i < samplePoints; i += 1) {
         const t = (i / samplePoints) * Math.PI * 2;
         const wave = Math.sin(t * 4 - phase * 1.1) * minDim * 0.01;
         const r = innerRing * 1.12 + wave + metrics.mid * minDim * 0.05;
-        const x = cx + Math.cos(t) * r;
-        const y = cy + Math.sin(t) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        outerPoints.push({ x: cx + Math.cos(t) * r, y: cy + Math.sin(t) * r });
       }
-      ctx.closePath();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = Math.max(1, minDim * 0.002);
+      ctx.globalAlpha = playing ? 0.35 + metrics.treble * 0.35 : 0.12;
+      ctx.shadowBlur = 0;
+      drawLiquidLoop(outerPoints);
       ctx.stroke();
       ctx.restore();
     };

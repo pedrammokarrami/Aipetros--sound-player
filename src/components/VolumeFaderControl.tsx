@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { pressGesture, springRelease } from '../motion';
 
 interface VolumeFaderControlProps {
   volume: number;
@@ -310,7 +311,8 @@ export function VolumeFaderControl({
         aria-label={isMuted ? 'Volume muted — open volume control' : 'Volume control'}
         data-testid="volume-orb"
         whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.94 }}
+        whileTap={pressGesture}
+        transition={springRelease}
         onPointerDown={handleOrbPointerDown}
         onPointerMove={handleOrbPointerMove}
         onPointerUp={handleOrbPointerUp}

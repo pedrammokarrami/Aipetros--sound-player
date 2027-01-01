@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Heart, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Track } from '../types/audio';
+import { pressGesture, springPanel, springRelease } from '../motion';
 
 interface TopRightActionsProps {
   isFavorite: boolean;
@@ -55,22 +56,27 @@ export function TopRightActions({
       className="fixed right-5 top-6 z-40 flex flex-col items-center gap-3.5 sm:right-8 sm:top-8"
       data-testid="top-right-actions"
     >
+      {/* Add to playlist: saves the current track; tap again to remove it.
+          The capsule is absolutely anchored above the stack, so the orbs
+          themselves never shift when it opens. */}
       <AnimatePresence>
         {isPlaylistOpen && (
-          <motion.div
-            role="dialog"
-            aria-label="Playlist"
-            initial={{ opacity: 0, y: 14, scaleY: 0.6 }}
-            animate={{ opacity: 1, y: 0, scaleY: 1 }}
-            exit={{ opacity: 0, y: 12, scaleY: 0.65 }}
-            style={{
-              transformOrigin: 'bottom center',
-              boxShadow: `0 0 22px ${accentColor}, 0 18px 42px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.28)`,
-            }}
-            transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-            className="spatial-glass mb-3 w-56 rounded-[24px] p-3"
-            data-testid="playlist-capsule"
-          >
+            <motion.div
+              role="dialog"
+              aria-label="Playlist"
+              initial={{ opacity: 0, y: 14, scaleY: 0.6 }}
+              animate={{ opacity: 1, y: 0, scaleY: 1 }}
+              exit={{ opacity: 0, y: 12, scaleY: 0.65 }}
+              style={{
+                left: '50%',
+                marginLeft: '-7rem',
+                transformOrigin: 'bottom center',
+                boxShadow: `0 0 22px ${accentColor}, 0 18px 42px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.28)`,
+              }}
+              transition={springPanel}
+              className="spatial-glass absolute bottom-full mb-3 w-56 rounded-[24px] p-3"
+              data-testid="playlist-capsule"
+            >
             <div className="mb-2 flex items-center justify-between px-1">
               <span className="text-[11px] font-semibold tracking-tight text-white/95">
                 Playlist · {playlistTracks.length}
@@ -137,7 +143,8 @@ export function TopRightActions({
           data-testid="playlist-orb"
           title={isInPlaylist ? 'Remove from playlist' : 'Add to playlist'}
           whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.94 }}
+          whileTap={pressGesture}
+          transition={springRelease}
           onClick={onTogglePlaylist}
           className={`spatial-glass relative flex h-14 w-14 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
             isInPlaylist ? 'ring-1 ring-white/50' : ''
@@ -182,7 +189,8 @@ export function TopRightActions({
         data-testid="favorite-orb"
         title={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
         whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.94 }}
+        whileTap={pressGesture}
+        transition={springRelease}
         onClick={onToggleFavorite}
         className={`spatial-glass relative flex h-14 w-14 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
           isFavorite ? 'ring-1 ring-white/50' : ''

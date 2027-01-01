@@ -12,6 +12,7 @@ import type { AudioEngine } from '../audio/AudioEngine';
 import type { AmbientPalette, Track } from '../types/audio';
 import { formatTimecode } from '../utils/harmonicMix';
 import { AdaptiveAuraVisualizer } from './AdaptiveAuraVisualizer';
+import { pressGesture, springIcon, springRelease, springTrack } from '../motion';
 
 interface NowPlayingCanvasProps {
   track: Track;
@@ -140,8 +141,11 @@ export function NowPlayingCanvas({
           />
         </div>
 
-        {/* Suspended Floating Album Artwork (Center Tap Play/Pause) */}
-        <AnimatePresence mode="wait" custom={swipeDirection}>
+        {/* Suspended Floating Album Artwork (Center Tap Play/Pause).
+            Fixed-size stage: outgoing and incoming covers crossfade in place
+            instead of the page reflowing between them. */}
+        <div className="relative z-10 h-60 w-60 sm:h-76 sm:w-76 lg:h-84 lg:w-84">
+        <AnimatePresence initial={false} custom={swipeDirection}>
           <motion.button
             key={track.id}
             type="button"
@@ -168,17 +172,13 @@ export function NowPlayingCanvas({
               x: swipeDirection >= 0 ? -48 : 48,
               scale: 0.94,
             }}
-            transition={{
-              type: 'spring',
-              stiffness: 290,
-              damping: 26,
-            }}
-            whileTap={{ scale: 0.955 }}
+            transition={springTrack}
+            whileTap={{ scale: 0.96 }}
             style={{
               transformPerspective: 1000,
-              boxShadow: `0 32px 72px -12px rgba(0, 0, 0, 0.78), 0 0 64px -18px ${palette.glow}`,
+              boxShadow: `0 2px 6px rgba(0, 0, 0, 0.5), 0 32px 72px -12px rgba(0, 0, 0, 0.78), 0 0 64px -18px ${palette.glow}`,
             }}
-            className="group relative z-10 h-60 w-60 overflow-hidden rounded-[28px] ring-1 ring-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:h-76 sm:w-76 lg:h-84 lg:w-84"
+            className="group absolute inset-0 z-10 overflow-hidden rounded-[28px] ring-1 ring-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             {!imageError && track.coverUrl ? (
               <img
@@ -217,41 +217,64 @@ export function NowPlayingCanvas({
                   : 'bg-black/25 opacity-100'
               }`}
             >
-              <span className="spatial-glass flex h-14 w-14 items-center justify-center rounded-full text-white">
-                {isPlaying ? (
-                  <Pause className="h-5 w-5 fill-white" />
-                ) : (
-                  <Play className="ml-0.5 h-5 w-5 fill-white" />
-                )}
+              <span className="spatial-glass flex h-16 w-16 items-center justify-center rounded-full text-white">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={isPlaying ? 'pause' : 'play'}
+                    initial={{ opacity: 0, scale: 0.55, rotate: isPlaying ? -35 : 35 }}
+                    animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                    exit={{ opacity: 0, scale: 0.55, rotate: isPlaying ? 35 : -35 }}
+                    transition={springIcon}
+                    className="flex items-center justify-center"
+                  >
+                    {isPlaying ? (
+                      <Pause className="h-6 w-6 fill-white" />
+                    ) : (
+                      <Play className="ml-0.5 h-6 w-6 fill-white" />
+                    )}
+                  </motion.span>
+                </AnimatePresence>
               </span>
             </span>
           </motion.button>
         </AnimatePresence>
+        </div>
       </div>
 
-      {/* Crisp Typographic Hierarchy */}
+      {/* Crisp Typographic Hierarchy — title block morphs with the track */}
       <div className="relative z-10 mt-8 flex w-full max-w-sm flex-col items-center text-center sm:mt-10 sm:max-w-md">
-        <div className="flex max-w-full items-center justify-center gap-2">
-          <h1
-            data-testid="track-title"
-            className="truncate text-2xl font-semibold tracking-tight text-white [text-wrap:balance] sm:text-3xl"
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={track.id}
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            transition={springTrack}
+            className="flex w-full flex-col items-center"
           >
-            {track.title}
-          </h1>
-          {isFavorite && (
-            <Heart
-              aria-label="Favorited track"
-              className="h-4 w-4 shrink-0 fill-rose-400 text-rose-400"
-            />
-          )}
-        </div>
+            <div className="flex max-w-full items-center justify-center gap-2">
+              <h1
+                data-testid="track-title"
+                className="truncate text-2xl font-semibold tracking-tight text-white [text-wrap:balance] sm:text-3xl"
+              >
+                {track.title}
+              </h1>
+              {isFavorite && (
+                <Heart
+                  aria-label="Favorited track"
+                  className="h-4 w-4 shrink-0 fill-rose-400 text-rose-400"
+                />
+              )}
+            </div>
 
-        <p
-          data-testid="track-subtitle"
-          className="mt-1.5 max-w-full truncate text-sm text-white/65"
-        >
-          {track.artist} · {track.album}
-        </p>
+            <p
+              data-testid="track-subtitle"
+              className="mt-1.5 max-w-full truncate text-sm text-white/65"
+            >
+              {track.artist} · {track.album}
+            </p>
+          </motion.div>
+        </AnimatePresence>
 
         {/* Minimal Whisper Scrub Timeline & Tabular Timecode */}
         <div className="mt-6 w-full">
@@ -277,8 +300,11 @@ export function NowPlayingCanvas({
           >
             <div className="h-[3px] w-full overflow-hidden rounded-full bg-white/15 transition-all group-hover:h-[5px]">
               <div
-                className="h-full rounded-full bg-white/85 transition-[width] duration-150"
-                style={{ width: `${progressPct}%` }}
+                className="h-full w-full origin-left rounded-full bg-white/85"
+                style={{
+                  transform: `scaleX(${progressPct / 100})`,
+                  transition: 'transform 160ms linear',
+                }}
               />
             </div>
           </div>
@@ -292,41 +318,58 @@ export function NowPlayingCanvas({
           </div>
         </div>
 
-        {/* Minimal Ergonomic Transport Controls */}
+        {/* Minimal Ergonomic Transport Controls — play is the visual anchor */}
         <div className="mt-4 flex items-center justify-center gap-6">
-          <button
+          <motion.button
             type="button"
             onClick={onPrevTrack}
             aria-label="Previous track"
             data-testid="prev-track-button"
+            whileTap={pressGesture}
+            transition={springRelease}
             className="flex h-11 w-11 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <SkipBack className="h-5 w-5" />
-          </button>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
             onClick={onTogglePlay}
             aria-label={isPlaying ? 'Pause playback' : 'Start playback'}
             data-testid="transport-play-button"
-            className="spatial-glass-subtle flex h-12 w-12 items-center justify-center rounded-full text-white transition-transform hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            whileTap={pressGesture}
+            transition={springRelease}
+            className="spatial-glass flex h-14 w-14 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
-            {isPlaying ? (
-              <Pause className="h-5 w-5 fill-white" />
-            ) : (
-              <Play className="ml-0.5 h-5 w-5 fill-white" />
-            )}
-          </button>
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.span
+                key={isPlaying ? 'pause' : 'play'}
+                initial={{ opacity: 0, scale: 0.55, rotate: isPlaying ? -35 : 35 }}
+                animate={{ opacity: 1, scale: 1, rotate: 0 }}
+                exit={{ opacity: 0, scale: 0.55, rotate: isPlaying ? 35 : -35 }}
+                transition={springIcon}
+                className="flex items-center justify-center"
+              >
+                {isPlaying ? (
+                  <Pause className="h-6 w-6 fill-white" />
+                ) : (
+                  <Play className="ml-0.5 h-6 w-6 fill-white" />
+                )}
+              </motion.span>
+            </AnimatePresence>
+          </motion.button>
 
-          <button
+          <motion.button
             type="button"
             onClick={onNextTrack}
             aria-label="Next track"
             data-testid="next-track-button"
+            whileTap={pressGesture}
+            transition={springRelease}
             className="flex h-11 w-11 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <SkipForward className="h-5 w-5" />
-          </button>
+          </motion.button>
         </div>
       </div>
     </main>

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlignLeft, Languages, Loader2, RotateCcw, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { pressGesture, springRelease } from '../motion';
 
 interface BottomLeftActionsProps {
   isLyricsOpen: boolean;
@@ -179,7 +180,8 @@ export function BottomLeftActions({
         data-testid="lyrics-orb"
         title="Live lyrics"
         whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.94 }}
+        whileTap={pressGesture}
+        transition={springRelease}
         onClick={onToggleLyrics}
         className={`spatial-glass relative flex h-14 w-14 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
           isLyricsOpen ? 'ring-1 ring-white/50' : ''
@@ -206,7 +208,8 @@ export function BottomLeftActions({
         data-testid="translate-orb"
         title="Translate lyrics"
         whileHover={{ scale: 1.05 }}
-        whileTap={{ scale: 0.94 }}
+        whileTap={pressGesture}
+        transition={springRelease}
         onClick={() => setIsMenuOpen((open) => !open)}
         className={`spatial-glass relative flex h-14 w-14 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white ${
           appliedLangLabel ? 'ring-1 ring-white/50' : ''

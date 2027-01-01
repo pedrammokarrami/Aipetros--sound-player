@@ -606,6 +606,12 @@ export default function App() {
         hapticIntensity={hapticIntensity}
         accentColor={palette.accent}
       />
+      {/* Pre-warm every bundled cover so track transitions never flash */}
+      <div aria-hidden="true" className="pointer-events-none fixed h-0 w-0 overflow-hidden opacity-0">
+        {tracks.map((track) => (
+          <img key={track.id} src={track.coverUrl} alt="" loading="eager" />
+        ))}
+      </div>
     </div>
   );
 }
