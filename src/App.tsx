@@ -22,6 +22,7 @@ import { rankUpcomingTracks } from './utils/harmonicMix';
 
 const STORAGE_KEYS = {
   favorites: 'aether_favorites_v1',
+  playlist: 'aether_playlist_v1',
   lowSpec: 'aether_low_spec_v1',
   eqPreset: 'aether_eq_preset_v1',
   volume: 'aether_volume_v1',
@@ -50,6 +51,9 @@ export default function App() {
 
   const [favorites, setFavorites] = useState<string[]>(() =>
     readStoredJson<string[]>(STORAGE_KEYS.favorites, [])
+  );
+  const [playlistIds, setPlaylistIds] = useState<string[]>(() =>
+    readStoredJson<string[]>(STORAGE_KEYS.playlist, [])
   );
   const [volume, setVolume] = useState<number>(() =>
     readStoredJson<number>(STORAGE_KEYS.volume, 0.78)
@@ -90,6 +94,7 @@ export default function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(favorites));
+      window.localStorage.setItem(STORAGE_KEYS.playlist, JSON.stringify(playlistIds));
       window.localStorage.setItem(STORAGE_KEYS.lowSpec, JSON.stringify(lowSpecMode));
       window.localStorage.setItem(STORAGE_KEYS.eqPreset, JSON.stringify(eqPreset));
       window.localStorage.setItem(STORAGE_KEYS.volume, JSON.stringify(volume));
@@ -98,7 +103,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [favorites, lowSpecMode, eqPreset, volume, hapticsEnabled, showHintsOnCanvas]);
+  }, [favorites, playlistIds, lowSpecMode, eqPreset, volume, hapticsEnabled, showHintsOnCanvas]);
 
   // Extract living ambient palette whenever active track changes
   useEffect(() => {
@@ -174,6 +179,23 @@ export default function App() {
   const handleNextTrack = useCallback(() => {
     switchTrackByIndex(currentTrackIndex + 1, 1);
   }, [currentTrackIndex, switchTrackByIndex]);
+
+  /** Play a playlist entry directly from the playlist capsule. */
+  const handlePlayPlaylistTrack = useCallback(
+    (trackId: string) => {
+      const targetIdx = tracks.findIndex((track) => track.id === trackId);
+      if (targetIdx === -1) return;
+      const target = tracks[targetIdx];
+      setSwipeDirection(1);
+      setCurrentTrackIndex(targetIdx);
+      setCurrentTime(0);
+      setIsCrossfading(false);
+      crossfadeLockRef.current = false;
+      audioEngine.startTrack(target, 0);
+      setIsPlaying(true);
+    },
+    [audioEngine, tracks]
+  );
 
   const handleSeek = useCallback(
     (timeSec: number) => {
@@ -256,6 +278,28 @@ export default function App() {
     () => favorites.includes(currentTrack.id),
     [favorites, currentTrack.id]
   );
+
+  const isInPlaylist = useMemo(
+    () => playlistIds.includes(currentTrack.id),
+    [playlistIds, currentTrack.id]
+  );
+
+  const playlistTracks = useMemo(
+    () => tracks.filter((track) => playlistIds.includes(track.id)),
+    [tracks, playlistIds]
+  );
+
+  const handleTogglePlaylist = useCallback(() => {
+    setPlaylistIds((prev) =>
+      prev.includes(currentTrack.id)
+        ? prev.filter((id) => id !== currentTrack.id)
+        : [...prev, currentTrack.id]
+    );
+  }, [currentTrack.id]);
+
+  const handleRemoveFromPlaylist = useCallback((trackId: string) => {
+    setPlaylistIds((prev) => prev.filter((id) => id !== trackId));
+  }, []);
 
   const handleToggleFavorite = useCallback(() => {
     setFavorites((prev) =>
@@ -378,12 +422,16 @@ export default function App() {
         hapticsEnabled={hapticsEnabled}
       />
 
-      {/* Top-right glass orbs: import a track, toggle Favorite */}
+      {/* Top-right glass orbs: add to playlist (with capsule), toggle Favorite */}
       <TopRightActions
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
-        onUploadAudioFile={handleUploadAudioFile}
         accentColor={palette.glow}
+        playlistTracks={playlistTracks}
+        isInPlaylist={isInPlaylist}
+        onTogglePlaylist={handleTogglePlaylist}
+        onRemovePlaylistTrack={handleRemoveFromPlaylist}
+        onPlayPlaylistTrack={handlePlayPlaylistTrack}
       />
 
       {/* Hidden On-Demand Spatial Layers */}
