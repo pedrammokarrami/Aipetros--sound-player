@@ -1,7 +1,6 @@
 package app.petros.sound
 
 import android.content.ComponentName
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -24,11 +23,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import com.google.common.util.concurrent.MoreExecutors
 
 /**
  * The native phone player. PETROS -ART opens it with ?src=...&t=42; the activity
@@ -51,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 applyHandoff(intent)
                 setContent { PlayerScreen() }
             },
-            MoreExecutors.directExecutor()
+            ContextCompat.getMainExecutor(this)
         )
     }
 

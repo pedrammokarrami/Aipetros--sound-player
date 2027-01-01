@@ -4,7 +4,8 @@ import android.content.Intent
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibrarySession
+import androidx.media3.session.MediaSession
 
 /**
  * Foreground media service: the system sees one MediaSession and one player.
