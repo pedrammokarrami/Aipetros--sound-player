@@ -6,6 +6,7 @@ import { HarmonicQueueDrawer } from './components/HarmonicQueueDrawer';
 import { LyricsOverlay } from './components/LyricsOverlay';
 import { NowPlayingCanvas } from './components/NowPlayingCanvas';
 import { RadialActionMenu } from './components/RadialActionMenu';
+import { VolumeFaderControl } from './components/VolumeFaderControl';
 import { SettingsDrawer } from './components/SettingsDrawer';
 import { INITIAL_TRACKS } from './data/tracks';
 import type {
@@ -366,6 +367,14 @@ export default function App() {
         isFavorite={isFavorite}
         onToggleFavorite={handleToggleFavorite}
         accentColor={palette.glow}
+      />
+
+      {/* Vertical glass volume fader, sitting right above the radial orb */}
+      <VolumeFaderControl
+        volume={volume}
+        onVolumeChange={setVolume}
+        accentColor={palette.glow}
+        hapticsEnabled={hapticsEnabled}
       />
 
       {/* Hidden On-Demand Spatial Layers */}
