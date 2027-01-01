@@ -8,6 +8,7 @@ import { NowPlayingCanvas } from './components/NowPlayingCanvas';
 import { RadialActionMenu } from './components/RadialActionMenu';
 import { VolumeFaderControl } from './components/VolumeFaderControl';
 import { SettingsDrawer } from './components/SettingsDrawer';
+import { TopRightActions } from './components/TopRightActions';
 import { INITIAL_TRACKS } from './data/tracks';
 import type {
   ActiveOverlay,
@@ -375,6 +376,14 @@ export default function App() {
         onVolumeChange={setVolume}
         accentColor={palette.glow}
         hapticsEnabled={hapticsEnabled}
+      />
+
+      {/* Top-right glass orbs: import a track, toggle Favorite */}
+      <TopRightActions
+        isFavorite={isFavorite}
+        onToggleFavorite={handleToggleFavorite}
+        onUploadAudioFile={handleUploadAudioFile}
+        accentColor={palette.glow}
       />
 
       {/* Hidden On-Demand Spatial Layers */}
