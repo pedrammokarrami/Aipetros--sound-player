@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Handoff, leavePlayer, readHandoff, savePosition } from './handoff';
 import { PlaybackController, type ControllerSnapshot } from './playback/controller';
-import { sanitizeCues, toMs, toSeconds } from './contracts/playback';
+import { sanitizeCues, toMs, toSeconds, type QueueEntry } from './contracts/playback';
 
 const SYNC_KEY = 'petros-art.subtitleSync.v1';
 const BARS = 56;
@@ -39,6 +39,17 @@ function saveSync(workId: string | undefined, sec: number): void {
   }
 }
 
+// A legally shareable demo track, so the empty state can be tried in one tap.
+// It opens in place through the same controller — identical to a handoff.
+const DEMO: QueueEntry = {
+  id: 'demo:soundhelix-1',
+  sourceId: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3',
+  workId: 'demo:soundhelix-1',
+  title: 'SoundHelix Song 1',
+  subtitle: 'Test track · AIPETROS',
+  startAtMs: null,
+};
+
 export default function App() {
   const [handoff] = useState<Handoff | null>(() => readHandoff());
   // Cues live in milliseconds inside the player; seconds stay on the handoff boundary.
@@ -55,9 +66,9 @@ export default function App() {
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef(0);
 
-  const title = handoff?.title || 'Nothing is playing';
-  const artist = handoff?.subtitle || '';
-  const hasTrack = Boolean(handoff?.src);
+  const title = snap?.entry?.title || handoff?.title || 'Nothing is playing';
+  const artist = snap?.entry?.subtitle || handoff?.subtitle || '';
+  const hasTrack = Boolean(handoff?.src || snap?.entry);
   const status = snap?.status ?? 'idle';
   const playing = status === 'playing';
   const currentMs = snap?.positionMs ?? 0;
@@ -97,6 +108,10 @@ export default function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const openDemo = () => {
+    controllerRef.current?.open(DEMO);
+  };
 
   const togglePlay = useCallback(() => {
     controllerRef.current?.toggle();
@@ -286,6 +301,9 @@ export default function App() {
           <button type="button" className="sp-primary" onClick={leavePlayer}>
             Back to PETROS -ART
           </button>
+          <button type="button" className="sp-ghost" onClick={openDemo}>
+            Try a demo track
+          </button>
         </section>
       ) : (
         <section className="sp-stage" aria-label="Sound player">
@@ -308,7 +326,6 @@ export default function App() {
             ref={waveRef}
             className={`sp-wave ${playing ? 'is-live' : ''}`}
             data-viz={vizMode}
-            title={vizMode === 'live' ? 'Live amplitude' : 'Decorative playback animation'}
             aria-hidden="true"
           >
             {bars.map((height, index) => (
@@ -324,7 +341,6 @@ export default function App() {
               step={0.1}
               value={Math.min(currentMs / 1000, durationMs ? durationMs / 1000 : currentMs / 1000)}
               aria-label="Seek"
-              aria-valuetext={`${clock(currentMs)} of ${clock(durationMs)}`}
               onChange={(event) => seekTo(Number(event.target.value))}
               style={{ ['--sp-fill' as string]: `${ratio * 100}%` }}
             />
@@ -343,7 +359,6 @@ export default function App() {
               className="sp-play"
               onClick={togglePlay}
               aria-label={playing ? 'Pause' : 'Play'}
-              disabled={!hasTrack}
             >
               {playing ? '❚❚' : '▶'}
             </button>

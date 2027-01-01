@@ -53,6 +53,9 @@ URL with the stored record and persists the result.
 
 ## Design direction
 
-Oceanic Liquid Glass: deep navy `#07141D`, ink `#F5FAFC`, accent `#75DBE8`; layered glass
-surfaces with specular edge highlights, `@supports` fallbacks for environments without
-`backdrop-filter`, `prefers-reduced-motion` and `prefers-contrast` variants.
+The web companion keeps the original PETROS design exactly as it exists on the
+repository's latest state (dark navy with amber/cyan accents, `src/index.css`).
+The only addition to the original stylesheet is one rule that suspends the
+decorative wave animation when real Web Audio data is driving it
+(`data-viz="live"`). The Oceanic Liquid Glass direction applies to the native
+families (roadmap), not to the web companion.
