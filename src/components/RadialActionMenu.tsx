@@ -164,7 +164,7 @@ export function RadialActionMenu({
                     }`}
                     style={
                       isItemActive
-                        ? { boxShadow: `0 0 24px ${accentColor}` }
+                        ? { boxShadow: '0 0 24px rgba(255, 255, 255, 0.3)' }
                         : undefined
                     }
                   >
@@ -197,8 +197,8 @@ export function RadialActionMenu({
           className="spatial-glass relative flex h-14 w-14 items-center justify-center rounded-full text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
           style={{
             boxShadow: isOpen
-              ? `0 0 32px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.45)`
-              : `0 12px 32px rgba(0,0,0,0.55), 0 0 22px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.32)`,
+              ? '0 0 32px rgba(255, 255, 255, 0.32), inset 0 1px 0 rgba(255,255,255,0.55)'
+              : '0 12px 32px rgba(8, 12, 18, 0.30), 0 0 22px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255,255,255,0.5)',
           }}
         >
           <motion.span

@@ -91,7 +91,7 @@ export function LyricsTicker({
                   <div className="mt-0.5">
                     <div
                       className="text-[15px] font-semibold leading-snug text-white"
-                      style={{ textShadow: `0 0 16px ${accentColor}` }}
+                      style={{ textShadow: '0 0 14px rgba(255, 255, 255, 0.4)' }}
                       data-testid="live-lyric-line"
                     >
                       {current?.text}
@@ -106,7 +106,7 @@ export function LyricsTicker({
                         className="h-full rounded-full"
                         style={{
                           width: `${linePct}%`,
-                          background: `linear-gradient(90deg, ${accentColor}, rgba(255,255,255,0.95))`,
+                          background: 'linear-gradient(90deg, rgba(255,255,255,0.9), rgba(255,255,255,0.95))',
                           transition: 'width 200ms linear',
                         }}
                       />

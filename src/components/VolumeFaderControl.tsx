@@ -187,11 +187,12 @@ export function VolumeFaderControl({
 
   const percent = Math.round(volume * 100);
   const isMuted = volume <= 0.001;
-  // Reactive glow: the orb rim and the capsule rim breathe with the level.
+  // Reactive glow: soft white light that breathes with the level — the orb
+  // rim and capsule never take a harsh or colored cast.
   const orbGlow = isMuted
-    ? '0 12px 30px rgba(0,0,0,0.55), inset 0 1px 0 rgba(255,255,255,0.2)'
-    : `0 12px 32px rgba(0,0,0,0.55), 0 0 ${Math.round(12 + 26 * volume)}px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.32)`;
-  const capsuleGlow = `0 0 ${Math.round(14 + 22 * volume)}px ${accentColor}, 0 18px 42px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.28)`;
+    ? '0 12px 30px rgba(8, 12, 18, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35)'
+    : `0 12px 32px rgba(8, 12, 18, 0.30), 0 0 ${Math.round(12 + 24 * volume)}px rgba(255, 255, 255, ${Math.round((0.14 + 0.2 * volume) * 100) / 100}), inset 0 1px 0 rgba(255, 255, 255, 0.5)`;
+  const capsuleGlow = `0 0 ${Math.round(14 + 20 * volume)}px rgba(255, 255, 255, ${Math.round((0.16 + 0.18 * volume) * 100) / 100}), 0 18px 42px rgba(10, 14, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5)`;
   const ticks = Array.from({ length: TICK_COUNT }, (_, index) => index / (TICK_COUNT - 1));
 
   return (
@@ -282,8 +283,8 @@ export function VolumeFaderControl({
                   style={{
                     height: `${percent}%`,
                     background:
-                      'linear-gradient(180deg, rgba(255,255,255,0.95) 0%, rgba(125,227,255,0.95) 55%, rgba(64,170,210,0.9) 100%)',
-                    boxShadow: isMuted ? 'none' : `0 0 ${Math.round(8 + 14 * volume)}px ${accentColor}`,
+                      'linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.62) 55%, rgba(228,236,242,0.5) 100%)',
+                    boxShadow: isMuted ? 'none' : '0 0 12px rgba(255, 255, 255, 0.35)',
                     transition: isSliding ? 'none' : 'height 120ms ease-out',
                   }}
                 />
@@ -295,7 +296,7 @@ export function VolumeFaderControl({
                 className="pointer-events-none absolute h-4 w-4 rounded-full border border-white/70 bg-white"
                 style={{
                   bottom: `calc(${percent}% - 8px)`,
-                  boxShadow: isMuted ? '0 1px 4px rgba(0,0,0,0.5)' : `0 0 14px ${accentColor}`,
+                  boxShadow: isMuted ? '0 1px 4px rgba(0,0,0,0.35)' : '0 0 14px rgba(255, 255, 255, 0.45)',
                   transition: isSliding ? 'none' : 'bottom 120ms ease-out',
                 }}
               />

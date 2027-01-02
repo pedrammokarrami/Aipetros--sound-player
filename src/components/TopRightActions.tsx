@@ -16,8 +16,12 @@ interface TopRightActionsProps {
   onPlayPlaylistTrack: (trackId: string) => void;
 }
 
-const ORB_GLOW = (accentColor: string): string =>
-  `0 12px 32px rgba(0,0,0,0.55), 0 0 22px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.32)`;
+/** Soft neutral glow: whites and soft grays only — no colored casts. */
+const ORB_GLOW = (): string =>
+  '0 12px 32px rgba(8, 12, 18, 0.30), 0 0 22px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.5)';
+
+const ORB_GLOW_ACTIVE = (): string =>
+  '0 0 30px rgba(255, 255, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.6)';
 
 /**
  * Top-right stack of dark glassmorphism orbs, matching the bottom-right orb
@@ -71,7 +75,8 @@ export function TopRightActions({
                 left: '50%',
                 marginLeft: '-7rem',
                 transformOrigin: 'bottom center',
-                boxShadow: `0 0 22px ${accentColor}, 0 18px 42px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.28)`,
+                boxShadow:
+                  '0 0 24px rgba(255, 255, 255, 0.25), 0 18px 42px rgba(10, 14, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5)',
               }}
               transition={springPanel}
               className="spatial-glass absolute bottom-full mb-3 w-56 rounded-[24px] p-3"
@@ -150,9 +155,7 @@ export function TopRightActions({
             isInPlaylist ? 'ring-1 ring-white/50' : ''
           }`}
           style={{
-            boxShadow: isInPlaylist
-              ? `0 0 30px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.42)`
-              : ORB_GLOW(accentColor),
+            boxShadow: isInPlaylist ? ORB_GLOW_ACTIVE() : ORB_GLOW(),
           }}
         >
           <motion.span
@@ -196,9 +199,7 @@ export function TopRightActions({
           isFavorite ? 'ring-1 ring-white/50' : ''
         }`}
         style={{
-          boxShadow: isFavorite
-            ? `0 0 30px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.42)`
-            : ORB_GLOW(accentColor),
+          boxShadow: isFavorite ? ORB_GLOW_ACTIVE() : ORB_GLOW(),
         }}
       >
         <motion.span

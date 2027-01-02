@@ -37,8 +37,12 @@ const LANGUAGES: Array<{ code: string; label: string }> = [
   { code: 'it', label: 'Italian — Italiano' },
 ];
 
-const ORB_GLOW = (accentColor: string): string =>
-  `0 12px 32px rgba(0,0,0,0.55), 0 0 22px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.32)`;
+/** Soft neutral glow: whites and soft grays only — no colored casts. */
+const ORB_GLOW = (): string =>
+  '0 12px 32px rgba(8, 12, 18, 0.30), 0 0 22px rgba(255, 255, 255, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.5)';
+
+const ORB_GLOW_ACTIVE = (): string =>
+  '0 0 30px rgba(255, 255, 255, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.6)';
 
 /**
  * Bottom-left glass orb stack, mirroring the right-side orbs: one opens the
@@ -80,7 +84,8 @@ export function BottomLeftActions({
             exit={{ opacity: 0, y: 14, scaleY: 0.7 }}
             style={{
               transformOrigin: 'bottom left',
-              boxShadow: `0 0 22px ${accentColor}, 0 18px 42px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.28)`,
+              boxShadow:
+                '0 0 24px rgba(255, 255, 255, 0.25), 0 18px 42px rgba(10, 14, 20, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5)',
             }}
             transition={{ type: 'spring', stiffness: 420, damping: 26 }}
             className="spatial-glass mb-3 w-64 rounded-[24px] p-3"
@@ -187,9 +192,7 @@ export function BottomLeftActions({
           isLyricsOpen ? 'ring-1 ring-white/50' : ''
         }`}
         style={{
-          boxShadow: isLyricsOpen
-            ? `0 0 30px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.42)`
-            : ORB_GLOW(accentColor),
+          boxShadow: isLyricsOpen ? ORB_GLOW_ACTIVE() : ORB_GLOW(),
         }}
       >
         <span
@@ -215,9 +218,7 @@ export function BottomLeftActions({
           appliedLangLabel ? 'ring-1 ring-white/50' : ''
         }`}
         style={{
-          boxShadow: appliedLangLabel
-            ? `0 0 30px ${accentColor}, inset 0 1px 0 rgba(255,255,255,0.42)`
-            : ORB_GLOW(accentColor),
+          boxShadow: appliedLangLabel ? ORB_GLOW_ACTIVE() : ORB_GLOW(),
         }}
       >
         <span
