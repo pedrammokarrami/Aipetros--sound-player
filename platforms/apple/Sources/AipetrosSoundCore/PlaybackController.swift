@@ -41,13 +41,14 @@ public final class PlaybackController {
         onChange?(status)
 
         let handle = factory(generation)
-        handle.listener = { [weak self] event in self?.onEngineEvent(event) }
+        let sourceGeneration = generation
+        handle.listener = { [weak self] event in self?.onEngineEvent(event, from: sourceGeneration) }
         engine = handle
         handle.prepare(sourceUrl: newEntry.sourceId)
     }
 
-    private func onEngineEvent(_ event: EngineEvent) {
-        guard let handle = engine, handle.generation == generation else { return } // stale callback
+    private func onEngineEvent(_ event: EngineEvent, from sourceGeneration: Int64) {
+        guard sourceGeneration == generation else { return } // stale callback
         switch event {
         case let .loaded(duration):
             durationMs = duration

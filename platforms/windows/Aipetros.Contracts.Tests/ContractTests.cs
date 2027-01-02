@@ -35,7 +35,7 @@ public class TimeContractTests
     }
 }
 
-file sealed class FakeEngine : IEngineHandle
+internal sealed class FakeEngine : IEngineHandle
 {
     public FakeEngine(long generation) => Generation = generation;
 

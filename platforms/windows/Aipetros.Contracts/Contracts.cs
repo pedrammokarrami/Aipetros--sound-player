@@ -109,14 +109,15 @@ public sealed class PlaybackController
         OnChange?.Invoke(Status);
 
         var handle = _factory(_generation);
-        handle.OnEvent += OnEngineEvent;
+        var sourceGeneration = _generation;
+        handle.OnEvent += e => OnEngineEvent(e, sourceGeneration);
         _engine = handle;
         handle.Prepare(entry.SourceId);
     }
 
-    private void OnEngineEvent(EngineEvent e)
+    private void OnEngineEvent(EngineEvent e, long fromGeneration)
     {
-        if (_engine is null || _engine.Generation != _generation) return; // stale callback
+        if (fromGeneration != _generation) return; // stale callback
         switch (e.Kind)
         {
             case EngineEventKind.Loaded:

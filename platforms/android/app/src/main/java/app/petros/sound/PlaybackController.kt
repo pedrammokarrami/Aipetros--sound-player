@@ -65,14 +65,14 @@ class PlaybackController(
         onChange?.invoke(status)
 
         val handle = factory(generation)
-        handle.listener = ::onEngineEvent
+        val sourceGeneration = generation
+        handle.listener = { event -> onEngineEvent(event, sourceGeneration) }
         engine = handle
         handle.prepare(newEntry.sourceId)
     }
 
-    private fun onEngineEvent(event: EngineEvent) {
-        val handle = engine ?: return
-        if (handle.generation != generation) return // stale callback from an old source
+    private fun onEngineEvent(event: EngineEvent, fromGeneration: Long) {
+        if (fromGeneration != generation) return // stale callback from an old source
         when (event) {
             is EngineEvent.Loaded -> {
                 durationMs = event.durationMs
