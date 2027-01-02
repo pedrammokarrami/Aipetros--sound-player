@@ -4,7 +4,7 @@ import { BottomLeftActions } from './components/BottomLeftActions';
 import { GestureGuideOverlay } from './components/GestureGuideOverlay';
 import { GestureLayer } from './components/GestureLayer';
 import { HarmonicQueueDrawer } from './components/HarmonicQueueDrawer';
-import { LyricsOverlay } from './components/LyricsOverlay';
+import { LyricsTicker } from './components/LyricsTicker';
 import { NowPlayingCanvas } from './components/NowPlayingCanvas';
 import { RadialActionMenu } from './components/RadialActionMenu';
 import { VolumeFaderControl } from './components/VolumeFaderControl';
@@ -559,16 +559,15 @@ export default function App() {
         accentColor={palette.glow}
       />
 
-      <LyricsOverlay
+      {/* Live lyrics live in a slim animated band between the corner orbs */}
+      <LyricsTicker
         isOpen={activeOverlay === 'lyrics'}
-        onClose={() => setActiveOverlay('none')}
-        trackTitle={currentTrack.title}
-        artist={currentTrack.artist}
         lyrics={currentTrack.lyrics}
         currentTime={currentTime}
-        onSeek={handleSeek}
         translatedLines={translatedLyrics?.lines}
         translationLang={translatedLyrics?.langLabel}
+        accentColor={palette.glow}
+        onSeek={handleSeek}
       />
 
       {/* Bottom-left glass orbs: live lyrics + translate menu */}
