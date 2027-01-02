@@ -1,5 +1,4 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { AlignLeft } from 'lucide-react';
 import { useMemo } from 'react';
 import type { LyricLine } from '../types/audio';
 import { findActiveLyricIndex } from '../utils/harmonicMix';
@@ -48,27 +47,23 @@ export function LyricsTicker({
       {isOpen && (
         <motion.div
           role="region"
-          aria-label="Live lyrics"
+          aria-label={`Live lyrics${translationLang ? ` · ${translationLang}` : ''}`}
           aria-live="polite"
           data-testid="lyrics-ticker"
           initial={{ opacity: 0, y: 26, scale: 0.96 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 22, scale: 0.97 }}
           transition={springPanel}
-          className="spatial-glass fixed inset-x-4 bottom-[11.5rem] z-[45] mx-auto max-w-md rounded-[22px] px-4 pb-3 pt-2.5"
+          className="spatial-glass fixed bottom-[1.9rem] left-[5.5rem] right-[5.5rem] z-[45] rounded-[20px] px-3.5 py-2.5"
         >
-          <div className="mb-1 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-white/50">
-            <AlignLeft className="h-3 w-3" />
-            Live lyrics
-            {translationLang ? <span className="normal-case tracking-normal">· {translationLang}</span> : null}
-          </div>
+          {/* Compact: no header — the band sits between the four corner orbs */}
 
           {lyrics.length === 0 ? (
-            <p className="py-3 text-center text-xs text-white/55">
-              Instrumental spatial track — no lyric lines embedded.
+            <p className="py-2 text-center text-xs text-white/55">
+              Instrumental track — no lyrics.
             </p>
           ) : (
-            <div className="relative h-[86px] overflow-hidden">
+            <div className="relative h-[80px] overflow-hidden">
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.div
                   key={activeIndex}
@@ -84,29 +79,29 @@ export function LyricsTicker({
                       type="button"
                       onClick={() => onSeek(previous.time)}
                       aria-label={`Seek to ${previous.text}`}
-                      className="block w-full truncate text-left text-[13px] leading-tight text-white/35 transition-colors hover:text-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                      className="block w-full truncate text-left text-[11px] leading-tight text-white/35 transition-colors hover:text-white/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                     >
                       {previous.text}
                     </button>
                   ) : (
-                    <div className="h-[17px]" />
+                    <div className="h-[15px]" />
                   )}
 
-                  {/* Live line — large, glowing, with per-line progress edge */}
+                  {/* Live line — glowing, with per-line progress edge */}
                   <div className="mt-0.5">
                     <div
-                      className="text-[17px] font-semibold leading-snug text-white"
-                      style={{ textShadow: `0 0 18px ${accentColor}` }}
+                      className="text-[15px] font-semibold leading-snug text-white"
+                      style={{ textShadow: `0 0 16px ${accentColor}` }}
                       data-testid="live-lyric-line"
                     >
                       {current?.text}
                       {translatedLines?.[activeIndex] ? (
-                        <span className="block text-xs font-normal leading-snug text-white/70">
+                        <span className="block text-[11px] font-normal leading-snug text-white/70">
                           {translatedLines[activeIndex]}
                         </span>
                       ) : null}
                     </div>
-                    <div className="mt-1.5 h-[2px] w-full overflow-hidden rounded-full bg-white/10">
+                    <div className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-white/10">
                       <div
                         className="h-full rounded-full"
                         style={{
@@ -124,7 +119,7 @@ export function LyricsTicker({
                       type="button"
                       onClick={() => onSeek(upcoming.time)}
                       aria-label={`Seek to ${upcoming.text}`}
-                      className="mt-1.5 block w-full truncate text-left text-[13px] leading-tight text-white/50 transition-colors hover:text-white/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+                      className="mt-1 block w-full truncate text-left text-[11px] leading-tight text-white/50 transition-colors hover:text-white/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
                     >
                       {upcoming.text}
                     </button>
