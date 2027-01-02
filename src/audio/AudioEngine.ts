@@ -96,6 +96,11 @@ export class AudioEngine {
     return this.volume;
   }
 
+  /** The audio element of the deck now playing, when that deck is a real stream. */
+  public activeAudioElement(): HTMLAudioElement | null {
+    return this.activeDeck?.audioElement ?? null;
+  }
+
   public applyEqPreset(presetId: EqPresetId): void {
     this.eqPreset = presetId;
     if (!this.ctx || !this.lowFilter || !this.midFilter || !this.highFilter) return;
@@ -119,6 +124,33 @@ export class AudioEngine {
     const deckGain = ctx.createGain();
     deckGain.gain.setValueAtTime(initialGain, ctx.currentTime);
     deckGain.connect(this.lowFilter!);
+
+    if (track.streamUrl) {
+      // A stream handed over by PETROS -ART: the real recording runs through
+      // the graph, so the EQ, the visualiser and the aura follow it too.
+      const audioEl = new Audio(track.streamUrl);
+      audioEl.crossOrigin = 'anonymous';
+      audioEl.preload = 'auto';
+      try {
+        audioEl.currentTime = startOffsetSec;
+      } catch {
+        /* not seekable yet: it starts from the beginning */
+      }
+      const source = ctx.createMediaElementSource(audioEl);
+      source.connect(deckGain);
+      void audioEl.play().catch(() => {});
+      return {
+        track,
+        deckGain,
+        audioElement: audioEl,
+        cleanup: () => {
+          audioEl.pause();
+          audioEl.removeAttribute('src');
+          source.disconnect();
+          deckGain.disconnect();
+        },
+      };
+    }
 
     if (track.isCustomUpload && track.objectUrl) {
       const audioEl = new Audio(track.objectUrl);

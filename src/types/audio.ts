@@ -41,6 +41,9 @@ export interface Track {
   lyrics: LyricLine[];
   isCustomUpload?: boolean;
   objectUrl?: string;
+  /** A recording handed over by PETROS -ART: the player opens on this stream. */
+  isHandoffStream?: boolean;
+  streamUrl?: string;
 }
 
 export interface HarmonicSuggestion {
