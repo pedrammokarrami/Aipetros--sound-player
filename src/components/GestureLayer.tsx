@@ -1,9 +1,11 @@
-import { AnimatePresence, motion, type PanInfo } from 'framer-motion';
+import { AnimatePresence, animate, motion, type MotionValue } from 'framer-motion';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface GestureLayerProps {
   children: ReactNode;
   volume: number;
+  /** Shared swipe offset (px). Written here, read by the artwork stage. */
+  swipeX: MotionValue<number>;
   onVolumeChange: (nextVolume: number) => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
@@ -17,9 +19,20 @@ interface GestureLayerProps {
   isGesturesLocked?: boolean;
 }
 
+/** Horizontal span that maps a full swipe; Apple-scale distance and velocity. */
+export function swipeSpan(): number {
+  if (typeof window === 'undefined') return 400;
+  return Math.max(320, Math.min(window.innerWidth, 560));
+}
+
+const COMMIT_DISTANCE_RATIO = 0.32;
+const COMMIT_VELOCITY = 500;
+const RUBBER = 0.92;
+
 export function GestureLayer({
   children,
   volume,
+  swipeX,
   onVolumeChange,
   onPrevTrack,
   onNextTrack,
@@ -34,6 +47,7 @@ export function GestureLayer({
 }: GestureLayerProps) {
   const [tapRippleKey, setTapRippleKey] = useState(0);
   const lastTwoFingerRef = useRef(0);
+  const panRef = useRef({ active: false, vertical: false, hapticDir: 0 });
 
   // Global keyboard shortcuts for spatial ergonomics on desktop
   useEffect(() => {
@@ -87,18 +101,6 @@ export function GestureLayer({
     onToggleRadialMenu,
   ]);
 
-  const handleStageDragEnd = (
-    _event: MouseEvent | TouchEvent | PointerEvent,
-    info: PanInfo
-  ) => {
-    if (isGesturesLocked) return;
-    if (info.offset.x > 65 || info.velocity.x > 420) {
-      onPrevTrack();
-    } else if (info.offset.x < -65 || info.velocity.x < -420) {
-      onNextTrack();
-    }
-  };
-
   const handleTouchStart = (e: React.TouchEvent) => {
     if (e.touches.length === 2) {
       const now = Date.now();
@@ -109,6 +111,81 @@ export function GestureLayer({
     }
   };
 
+  // ---- Apple-style horizontal swipe: the artwork tracks the finger 1:1 with
+  // mild rubber-band resistance, a light haptic tick exactly when the drag
+  // crosses the commit threshold, and a distance-or-velocity commit so quick
+  // flicks work like slow drags. Vertical intent never hijacks the swipe.
+
+  const handlePanStart = () => {
+    if (isGesturesLocked) return;
+    panRef.current = { active: true, vertical: false, hapticDir: 0 };
+  };
+
+  const handlePan = (_e: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number; y: number } }) => {
+    const pan = panRef.current;
+    if (!pan.active) return;
+    if (!pan.vertical && Math.abs(info.offset.y) > 8 && Math.abs(info.offset.y) > Math.abs(info.offset.x)) {
+      pan.vertical = true;
+      swipeX.set(0);
+      return;
+    }
+    if (pan.vertical) return;
+    const limit = swipeSpan() * 0.9;
+    const offset = Math.max(-limit, Math.min(limit, info.offset.x * RUBBER));
+    swipeX.set(offset);
+
+    // Light selection haptic exactly when the commit threshold is crossed.
+    const threshold = swipeSpan() * COMMIT_DISTANCE_RATIO;
+    const dir = offset > threshold ? -1 : offset < -threshold ? 1 : 0;
+    if (dir !== 0 && dir !== pan.hapticDir) {
+      pan.hapticDir = dir;
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(8);
+        } catch {
+          // haptics are best-effort
+        }
+      }
+    } else if (dir === 0 && pan.hapticDir !== 0) {
+      pan.hapticDir = 0;
+    }
+  };
+
+  const handlePanEnd = (
+    _e: MouseEvent | TouchEvent | PointerEvent,
+    info: { offset: { x: number }; velocity: { x: number } }
+  ) => {
+    const pan = panRef.current;
+    pan.active = false;
+    if (!pan.active && pan.vertical) {
+      swipeX.set(0);
+      return;
+    }
+    const offset = swipeX.get();
+    const shouldCommit =
+      Math.abs(info.offset.x) > swipeSpan() * COMMIT_DISTANCE_RATIO ||
+      Math.abs(info.velocity.x) > COMMIT_VELOCITY;
+    if (shouldCommit && !pan.vertical) {
+      const direction = info.offset.x < 0 ? 1 : -1; // drag left = next
+      // Place the incoming cover exactly where the finger left it; the new
+      // track then springs to center from that continuous position.
+      swipeX.jump(direction > 0 ? swipeSpan() : -swipeSpan());
+      if (direction > 0) onNextTrack();
+      else onPrevTrack();
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(10);
+        } catch {
+          // haptics are best-effort
+        }
+      }
+      animate(swipeX, 0, { type: 'spring', stiffness: 340, damping: 34 });
+    } else {
+      // Rubber-band back to center.
+      animate(swipeX, 0, { type: 'spring', stiffness: 380, damping: 30 });
+    }
+  };
+
   return (
     <div
       className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden"
@@ -116,16 +193,16 @@ export function GestureLayer({
     >
       {/* Horizontal Swipe Gesture Stage */}
       <motion.div
-        drag={isGesturesLocked ? false : 'x'}
-        dragConstraints={{ left: 0, right: 0 }}
-        dragElastic={0.28}
-        onDragEnd={handleStageDragEnd}
+        onPanStart={handlePanStart}
+        onPan={handlePan}
+        onPanEnd={handlePanEnd}
+        onPanCancel={handlePanEnd}
         onTap={() => {
           if (!isGesturesLocked) {
             setTapRippleKey((k) => k + 1);
           }
         }}
-        className="relative flex h-full w-full flex-1 items-center justify-center"
+        className="relative flex h-full w-full flex-1 items-center justify-center touch-pan-y"
       >
         {children}
 

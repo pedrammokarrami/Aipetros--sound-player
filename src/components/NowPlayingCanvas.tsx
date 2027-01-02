@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useTransform, type MotionValue } from 'framer-motion';
 import {
   Disc3,
   Heart,
@@ -7,12 +7,13 @@ import {
   SkipBack,
   SkipForward,
 } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AudioEngine } from '../audio/AudioEngine';
 import type { AmbientPalette, Track } from '../types/audio';
 import { formatTimecode } from '../utils/harmonicMix';
 import { AdaptiveAuraVisualizer } from './AdaptiveAuraVisualizer';
 import { pressGesture, springIcon, springRelease, springTrack } from '../motion';
+import { swipeSpan } from './GestureLayer';
 
 interface NowPlayingCanvasProps {
   track: Track;
@@ -26,6 +27,10 @@ interface NowPlayingCanvasProps {
   showHintsOnCanvas: boolean;
   swipeDirection: number;
   audioEngine: AudioEngine;
+  /** Shared swipe offset written by the GestureLayer (px, 0 when idle). */
+  swipeX: MotionValue<number>;
+  prevTrack?: Track;
+  nextTrack?: Track;
   onTogglePlay: () => void;
   onPrevTrack: () => void;
   onNextTrack: () => void;
@@ -44,6 +49,9 @@ export function NowPlayingCanvas({
   hapticsEnabled,
   showHintsOnCanvas,
   swipeDirection,
+  swipeX,
+  prevTrack,
+  nextTrack,
   audioEngine,
   onTogglePlay,
   onPrevTrack,
@@ -54,6 +62,29 @@ export function NowPlayingCanvas({
   const [tilt, setTilt] = useState({ rx: 0, ry: 0 });
   const [imageError, setImageError] = useState(false);
   const progressRef = useRef<HTMLDivElement | null>(null);
+
+  // A failed cover must not poison the next track's artwork.
+  useEffect(() => {
+    setImageError(false);
+  }, [track.id]);
+
+  // Apple-style swipe: neighbor covers ride in from the edges, tracking the
+  // same shared offset the finger writes, and fade in as the drag progresses.
+  const span = swipeSpan();
+  const nextPreviewX = useTransform(swipeX, (v) => (v < 0 ? v + span : span));
+  const nextPreviewOpacity = useTransform(swipeX, (v) =>
+    v < -6 ? Math.min(1, -v / (span * 0.55)) : 0
+  );
+  const prevPreviewX = useTransform(swipeX, (v) => (v > 0 ? v - span : -span));
+  const prevPreviewOpacity = useTransform(swipeX, (v) =>
+    v > 6 ? Math.min(1, v / (span * 0.55)) : 0
+  );
+
+  const handleHeroClick = () => {
+    // A swipe must never end as an accidental play/pause tap.
+    if (Math.abs(swipeX.get()) > 18) return;
+    onTogglePlay();
+  };
 
   const progressPct =
     track.duration > 0 ? Math.min(100, Math.max(0, (currentTime / track.duration) * 100)) : 0;
@@ -141,15 +172,44 @@ export function NowPlayingCanvas({
           />
         </div>
 
-        {/* Suspended Floating Album Artwork (Center Tap Play/Pause).
-            Fixed-size stage: outgoing and incoming covers crossfade in place
+        {/* Fixed-size stage: outgoing and incoming covers crossfade in place
             instead of the page reflowing between them. */}
         <div className="relative z-10 h-60 w-60 sm:h-76 sm:w-76 lg:h-84 lg:w-84">
+          {/* Incoming neighbor covers while the finger drags */}
+          <motion.div
+            aria-hidden="true"
+            style={{ x: nextPreviewX, opacity: nextPreviewOpacity }}
+            className="absolute inset-0 overflow-hidden rounded-[28px] ring-1 ring-white/15"
+          >
+            {nextTrack ? (
+              <img
+                src={nextTrack.coverUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            ) : null}
+          </motion.div>
+          <motion.div
+            aria-hidden="true"
+            style={{ x: prevPreviewX, opacity: prevPreviewOpacity }}
+            className="absolute inset-0 overflow-hidden rounded-[28px] ring-1 ring-white/15"
+          >
+            {prevTrack ? (
+              <img
+                src={prevTrack.coverUrl}
+                alt=""
+                referrerPolicy="no-referrer"
+                className="h-full w-full object-cover"
+              />
+            ) : null}
+          </motion.div>
+
         <AnimatePresence initial={false} custom={swipeDirection}>
           <motion.button
             key={track.id}
             type="button"
-            onClick={onTogglePlay}
+            onClick={handleHeroClick}
             onPointerMove={handlePointerMove}
             onPointerLeave={handlePointerLeave}
             aria-label={isPlaying ? `Pause ${track.title}` : `Play ${track.title}`}
@@ -171,10 +231,12 @@ export function NowPlayingCanvas({
               opacity: 0,
               x: swipeDirection >= 0 ? -48 : 48,
               scale: 0.94,
+              transition: { opacity: { duration: 0.12 }, default: { duration: 0.2 } },
             }}
             transition={springTrack}
             whileTap={{ scale: 0.96 }}
             style={{
+              x: swipeX,
               transformPerspective: 1000,
               boxShadow: `0 2px 6px rgba(0, 0, 0, 0.5), 0 32px 72px -12px rgba(0, 0, 0, 0.78), 0 0 64px -18px ${palette.glow}`,
             }}

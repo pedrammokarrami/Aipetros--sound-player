@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { animate, useMotionValue } from 'framer-motion';
 import { AudioEngine } from './audio/AudioEngine';
 import { BottomLeftActions } from './components/BottomLeftActions';
+import { swipeSpan } from './components/GestureLayer';
 import { GestureGuideOverlay } from './components/GestureGuideOverlay';
 import { GestureLayer } from './components/GestureLayer';
 import { HarmonicQueueDrawer } from './components/HarmonicQueueDrawer';
@@ -150,6 +152,9 @@ export default function App() {
   const currentTimeRef = useRef(0);
   currentTimeRef.current = currentTime;
 
+  /** Shared swipe offset: written by gestures, read by the artwork stage. */
+  const swipeX = useMotionValue(0);
+
   // Persist user preferences in localStorage
   useEffect(() => {
     try {
@@ -224,12 +229,16 @@ export default function App() {
       setCurrentTime(0);
       setIsCrossfading(false);
       crossfadeLockRef.current = false;
+      // The incoming cover starts exactly where the gesture/button points
+      // from and springs to center, so every transition is continuous.
+      swipeX.jump(direction >= 0 ? swipeSpan() : -swipeSpan());
+      animate(swipeX, 0, { type: 'spring', stiffness: 340, damping: 34 });
 
       if (isPlaying) {
         audioEngine.startTrack(target, 0);
       }
     },
-    [audioEngine, isPlaying, tracks]
+    [audioEngine, isPlaying, swipeX, tracks]
   );
 
   const handlePrevTrack = useCallback(() => {
@@ -483,6 +492,7 @@ export default function App() {
     >
       <GestureLayer
         volume={volume}
+        swipeX={swipeX}
         onVolumeChange={setVolume}
         onPrevTrack={handlePrevTrack}
         onNextTrack={handleNextTrack}
@@ -506,6 +516,9 @@ export default function App() {
           hapticsEnabled={hapticsEnabled}
           showHintsOnCanvas={showHintsOnCanvas}
           swipeDirection={swipeDirection}
+          swipeX={swipeX}
+          prevTrack={tracks[(currentTrackIndex - 1 + tracks.length) % tracks.length]}
+          nextTrack={tracks[(currentTrackIndex + 1) % tracks.length]}
           audioEngine={audioEngine}
           onTogglePlay={handleTogglePlay}
           onPrevTrack={handlePrevTrack}
