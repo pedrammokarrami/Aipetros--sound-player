@@ -193,7 +193,6 @@ export function GestureLayer({
         onPanStart={handlePanStart}
         onPan={handlePan}
         onPanEnd={handlePanEnd}
-        onPanCancel={handlePanEnd}
         onTap={() => {
           if (!isGesturesLocked) {
             setTapRippleKey((k) => k + 1);

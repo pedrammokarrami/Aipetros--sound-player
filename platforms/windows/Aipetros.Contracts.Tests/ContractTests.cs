@@ -51,6 +51,7 @@ internal sealed class FakeEngine : IEngineHandle
     public void Pause() { }
     public void SeekTo(long positionMs) => SeekedTo = positionMs;
     public void Release() => Released = true;
+    public void Emit(EngineEvent e) => OnEvent?.Invoke(e);
 }
 
 public class PlaybackControllerTests
@@ -73,8 +74,8 @@ public class PlaybackControllerTests
         var controller = Make();
         controller.Open(Entry());
         Assert.Equal(PlaybackStatus.Loading, controller.Status);
-        _engines[0].OnEvent?.Invoke(new EngineEvent(EngineEventKind.Loaded, DurationMs: 180_000));
-        _engines[0].OnEvent?.Invoke(new EngineEvent(EngineEventKind.Playing));
+        _engines[0].Emit(new EngineEvent(EngineEventKind.Loaded, DurationMs: 180_000));
+        _engines[0].Emit(new EngineEvent(EngineEventKind.Playing));
         Assert.Equal(PlaybackStatus.Playing, controller.Status);
     }
 
@@ -85,8 +86,8 @@ public class PlaybackControllerTests
         controller.Open(Entry("https://host/one.mp3"));
         controller.Open(Entry("https://host/two.mp3"));
         Assert.True(_engines[0].Released);
-        _engines[0].OnEvent?.Invoke(new EngineEvent(EngineEventKind.Playing));
-        _engines[0].OnEvent?.Invoke(new EngineEvent(EngineEventKind.Ticked, PositionMs: 9999));
+        _engines[0].Emit(new EngineEvent(EngineEventKind.Playing));
+        _engines[0].Emit(new EngineEvent(EngineEventKind.Ticked, PositionMs: 9999));
         Assert.Equal(PlaybackStatus.Loading, controller.Status);
         Assert.Equal(0, controller.PositionMs);
     }
@@ -97,7 +98,7 @@ public class PlaybackControllerTests
         var controller = Make();
         controller.Open(Entry(startAtMs: 5_000));
         controller.SeekTo(90_000);
-        _engines[0].OnEvent?.Invoke(new EngineEvent(EngineEventKind.Loaded, DurationMs: 180_000));
+        _engines[0].Emit(new EngineEvent(EngineEventKind.Loaded, DurationMs: 180_000));
         Assert.Equal(90_000, _engines[0].SeekedTo);
     }
 
@@ -106,7 +107,7 @@ public class PlaybackControllerTests
     {
         var controller = Make();
         controller.Open(Entry());
-        _engines[0].OnEvent?.Invoke(new EngineEvent(EngineEventKind.Ended));
+        _engines[0].Emit(new EngineEvent(EngineEventKind.Ended));
         Assert.Equal(PlaybackStatus.Ended, controller.Status);
         Assert.Equal(0, controller.PositionMs);
     }
