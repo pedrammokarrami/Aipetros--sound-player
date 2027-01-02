@@ -1,12 +1,12 @@
-import type { AudioMetadata } from './metadata';
+import { readAudioMetadata } from './metadata';
 
 // Reading tags off the main thread would stall the UI on big files; the parse
 // happens here and a structured-cloned result goes back. Failures resolve to
 // ok:false so the caller can fall back to “unknown” labels.
 
-self.onmessage = async (event: MessageEvent<{ file: File }>) => {
-  const file = event.data?.file;
-  if (!(file instanceof File) && !(file instanceof Blob)) {
+self.onmessage = async (event: MessageEvent<{ file?: unknown }>) => {
+  const file = event.data?.file as Blob | undefined;
+  if (!file) {
     (self as unknown as Worker).postMessage({ ok: false, metadata: null });
     return;
   }

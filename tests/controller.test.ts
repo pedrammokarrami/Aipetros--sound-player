@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PlaybackController, type ControllerSnapshot } from '../src/playback/controller';
 import type { EngineEvent, EngineOptions, PlaybackEngine } from '../src/playback/engine';
-import type { QueueEntry } from '../src/contracts/playback';
+import type { HostSyncRecord, QueueEntry } from '../src/contracts/playback';
 
 class FakeEngine implements PlaybackEngine {
   readonly generation: number;
@@ -77,7 +77,7 @@ const entry = (sourceId = 'https://host/a.mp3', startAtMs: number | null = null)
   startAtMs,
 });
 
-function make(persist: ReturnType<typeof vi.fn> = vi.fn()) {
+function make(persist = vi.fn<(record: HostSyncRecord) => void>()) {
   const engines: FakeEngine[] = [];
   const controller = new PlaybackController({
     persist,

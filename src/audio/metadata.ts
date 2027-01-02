@@ -9,6 +9,8 @@ export interface AudioMetadata {
   album: string | null;
   durationSec: number | null;
   bpm: number | null;
+  /** Camelot notation is rarely tagged; stays null unless a tag carries it. */
+  camelotKey: string | null;
   coverMime: string | null;
   coverBlob: Blob | null;
   format: 'mp3' | 'flac' | 'm4a' | 'unknown';
@@ -396,6 +398,7 @@ export async function readAudioMetadata(file: Blob): Promise<AudioMetadata> {
     album: null,
     durationSec: null,
     bpm: null,
+    camelotKey: null,
     coverMime: null,
     coverBlob: null,
     format: 'unknown',

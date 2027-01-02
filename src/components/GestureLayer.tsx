@@ -1,4 +1,4 @@
-import { AnimatePresence, animate, motion, type MotionValue } from 'framer-motion';
+import { AnimatePresence, animate, motion, type MotionValue, type PanInfo } from 'framer-motion';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 interface GestureLayerProps {
@@ -121,7 +121,7 @@ export function GestureLayer({
     panRef.current = { active: true, vertical: false, hapticDir: 0 };
   };
 
-  const handlePan = (_e: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number; y: number } }) => {
+  const handlePan = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     const pan = panRef.current;
     if (!pan.active) return;
     if (!pan.vertical && Math.abs(info.offset.y) > 8 && Math.abs(info.offset.y) > Math.abs(info.offset.x)) {
@@ -151,10 +151,7 @@ export function GestureLayer({
     }
   };
 
-  const handlePanEnd = (
-    _e: MouseEvent | TouchEvent | PointerEvent,
-    info: { offset: { x: number }; velocity: { x: number } }
-  ) => {
+  const handlePanEnd = (_e: MouseEvent | TouchEvent | PointerEvent, info: PanInfo) => {
     const pan = panRef.current;
     pan.active = false;
     if (!pan.active && pan.vertical) {
