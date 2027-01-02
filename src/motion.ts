@@ -19,3 +19,31 @@ export const springTrack = { type: 'spring' as const, stiffness: 320, damping: 3
 
 /** Slow ambient blends (palette, glow). */
 export const ambientBlend = { duration: 0.9, ease: 'easeOut' as const };
+
+// Entrance choreography: the six corner controls fade in across a total
+// 3-second window in a random order, regenerated once per page load.
+const ENTRANCE_SLOTS = 6;
+const entranceOrder: number[] = (() => {
+  const order = Array.from({ length: ENTRANCE_SLOTS }, (_, i) => i);
+  for (let i = order.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [order[i], order[j]] = [order[j], order[i]];
+  }
+  return order;
+})();
+const ENTRANCE_LAST_START_S = 2.3;
+const ENTRANCE_DURATION_S = 0.7;
+
+/** Per-orb mount animation; spread it on a motion.div wrapper around the orb. */
+export function orbEntrance(slot: number) {
+  const rank = entranceOrder[((slot % ENTRANCE_SLOTS) + ENTRANCE_SLOTS) % ENTRANCE_SLOTS];
+  return {
+    initial: { opacity: 0, scale: 0.86, y: 8 },
+    animate: { opacity: 1, scale: 1, y: 0 },
+    transition: {
+      delay: (rank / (ENTRANCE_SLOTS - 1)) * ENTRANCE_LAST_START_S,
+      duration: ENTRANCE_DURATION_S,
+      ease: 'easeOut' as const,
+    },
+  };
+}

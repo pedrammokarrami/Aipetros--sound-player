@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Volume2, VolumeX } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { pressGesture, springRelease } from '../motion';
+import { orbEntrance, pressGesture, springRelease } from '../motion';
 
 interface VolumeFaderControlProps {
   volume: number;
@@ -306,6 +306,7 @@ export function VolumeFaderControl({
       </AnimatePresence>
 
       {/* Speaker orb — same size as the radial "+" orb above which it sits */}
+      <motion.div {...orbEntrance(4)} className="flex">
       <motion.button
         type="button"
         aria-expanded={isOpen}
@@ -330,6 +331,7 @@ export function VolumeFaderControl({
           {isMuted ? <VolumeX className="h-5 w-5" /> : <Volume2 className="h-5 w-5" />}
         </motion.span>
       </motion.button>
+      </motion.div>
     </div>
   );
 }

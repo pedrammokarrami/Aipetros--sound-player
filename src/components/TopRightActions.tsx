@@ -2,7 +2,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Heart, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Track } from '../types/audio';
-import { pressGesture, springPanel, springRelease } from '../motion';
+import { pressGesture, orbEntrance, springPanel, springRelease } from '../motion';
 
 interface TopRightActionsProps {
   isFavorite: boolean;
@@ -140,7 +140,7 @@ export function TopRightActions({
 
       {/* Add to playlist: saves the current track; tap again to remove it.
           The small badge opens/closes the playlist capsule. */}
-      <div className="relative">
+      <motion.div {...orbEntrance(0)} className="relative flex">
         <motion.button
           type="button"
           aria-label={isInPlaylist ? 'Remove from playlist' : 'Add to playlist'}
@@ -182,9 +182,10 @@ export function TopRightActions({
         >
           {playlistTracks.length}
         </button>
-      </div>
+      </motion.div>
 
       {/* Add to Favorites */}
+      <motion.div {...orbEntrance(1)} className="flex">
       <motion.button
         type="button"
         aria-label={isFavorite ? 'Remove from Favorites' : 'Add to Favorites'}
@@ -215,6 +216,7 @@ export function TopRightActions({
           />
         </motion.span>
       </motion.button>
+      </motion.div>
     </div>
   );
 }

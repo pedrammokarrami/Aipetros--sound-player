@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlignLeft, Languages, Loader2, RotateCcw, Search, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { pressGesture, springRelease } from '../motion';
+import { orbEntrance, pressGesture, springRelease } from '../motion';
 
 interface BottomLeftActionsProps {
   isLyricsOpen: boolean;
@@ -178,6 +178,7 @@ export function BottomLeftActions({
       </AnimatePresence>
 
       {/* Live lyrics orb */}
+      <motion.div {...orbEntrance(2)} className="flex">
       <motion.button
         type="button"
         aria-label={isLyricsOpen ? 'Close live lyrics' : 'Show live lyrics'}
@@ -202,8 +203,10 @@ export function BottomLeftActions({
           <AlignLeft className="h-5 w-5" />
         </span>
       </motion.button>
+      </motion.div>
 
       {/* Translate orb */}
+      <motion.div {...orbEntrance(3)} className="flex">
       <motion.button
         type="button"
         aria-label="Translate lyrics"
@@ -228,6 +231,7 @@ export function BottomLeftActions({
           <Languages className="h-5 w-5" />
         </span>
       </motion.button>
+      </motion.div>
     </div>
   );
 }

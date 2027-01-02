@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { ActiveOverlay } from '../types/audio';
-import { pressGesture, springRelease } from '../motion';
+import { orbEntrance, pressGesture, springRelease } from '../motion';
 
 interface RadialActionMenuProps {
   isOpen: boolean;
@@ -185,6 +185,7 @@ export function RadialActionMenu({
         </AnimatePresence>
 
         {/* Luminous Floating Glass Trigger Orb */}
+        <motion.div {...orbEntrance(5)} className="flex">
         <motion.button
           type="button"
           onClick={onToggleOpen}
@@ -209,6 +210,7 @@ export function RadialActionMenu({
             {isOpen ? <X className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
           </motion.span>
         </motion.button>
+        </motion.div>
       </div>
     </div>
   );
