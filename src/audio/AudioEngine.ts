@@ -148,7 +148,7 @@ export class AudioEngine {
 
     // Gentle stereo-feeling delay echo
     const delay = ctx.createDelay(1.0);
-    delay.delayTime.value = (60 / track.bpm) * 0.75;
+    delay.delayTime.value = (60 / (track.bpm ?? 110)) * 0.75;
     const delayFeedback = ctx.createGain();
     delayFeedback.gain.value = 0.28;
     const delayWet = ctx.createGain();
@@ -202,7 +202,7 @@ export class AudioEngine {
     lfo.start();
 
     // BPM-synced rhythmic pulse + melodic spatial arpeggio
-    const stepMs = ((60 / track.bpm) / 2) * 1000; // eighth-note steps
+    const stepMs = ((60 / (track.bpm ?? 110)) / 2) * 1000; // eighth-note steps
     let stepIndex = Math.floor((startOffsetSec * 1000) / stepMs);
 
     const triggerStep = () => {

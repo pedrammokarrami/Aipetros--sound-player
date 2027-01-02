@@ -142,7 +142,7 @@ export function NowPlayingCanvas({
               className="flex items-center gap-2 text-xs font-medium tracking-wide text-white/80"
             >
               <Disc3 className="h-3.5 w-3.5 animate-spin" />
-              <span>Harmonic Crossfade · {track.camelotKey}</span>
+              <span>Harmonic Crossfade · {track.camelotKey ?? '—'}</span>
             </motion.div>
           ) : showHintsOnCanvas ? (
             <motion.p
@@ -374,7 +374,7 @@ export function NowPlayingCanvas({
           <div className="mt-0.5 flex items-center justify-between font-mono-tabular text-[11px] text-white/50">
             <span data-testid="time-current">{formatTimecode(currentTime)}</span>
             <span className="text-white/35">
-              {track.bpm} BPM · {track.camelotKey}
+              {track.bpm ?? '—'} BPM · {track.camelotKey ?? '—'}
             </span>
             <span data-testid="time-duration">{formatTimecode(track.duration)}</span>
           </div>

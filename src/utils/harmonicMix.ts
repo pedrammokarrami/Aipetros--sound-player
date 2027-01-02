@@ -11,7 +11,8 @@ export interface ParsedCamelot {
   letter: 'A' | 'B';
 }
 
-export function parseCamelotKey(key: string): ParsedCamelot | null {
+export function parseCamelotKey(key: string | null | undefined): ParsedCamelot | null {
+  if (!key) return null;
   const match = key.trim().toUpperCase().match(/^(1[0-2]|[1-9])([AB])$/);
   if (!match) return null;
   return {
@@ -26,8 +27,8 @@ export function circularCamelotDistance(a: number, b: number): number {
 }
 
 export function computeHarmonicCompatibility(
-  currentKey: string,
-  candidateKey: string
+  currentKey: string | null | undefined,
+  candidateKey: string | null | undefined
 ): { score: number; label: string } {
   const a = parseCamelotKey(currentKey);
   const b = parseCamelotKey(candidateKey);
@@ -58,10 +59,17 @@ export function computeHarmonicCompatibility(
 }
 
 export function computeTempoCompatibility(
-  currentBpm: number,
-  candidateBpm: number
+  currentBpm: number | null | undefined,
+  candidateBpm: number | null | undefined
 ): { score: number; delta: number } {
-  if (currentBpm <= 0 || candidateBpm <= 0) {
+  if (
+    currentBpm === null ||
+    currentBpm === undefined ||
+    candidateBpm === null ||
+    candidateBpm === undefined ||
+    currentBpm <= 0 ||
+    candidateBpm <= 0
+  ) {
     return { score: 0.5, delta: 0 };
   }
 
@@ -78,12 +86,95 @@ export function computeTempoCompatibility(
 }
 
 export function calculateBeatAlignedCrossfadeDuration(
-  bpm: number,
+  bpm: number | null | undefined,
   beats: number = 8
 ): number {
-  const safeBpm = Math.max(60, Math.min(180, bpm || 110));
+  const safeBpm = Math.max(60, Math.min(180, bpm && bpm > 0 ? bpm : 110));
   const seconds = (60 / safeBpm) * beats;
   return Number(Math.max(2.0, Math.min(6.5, seconds)).toFixed(2));
+}
+
+/** Scores one candidate against the current track. Unknown values contribute
+ * neutral weight — they are never treated as a real match or a real miss. */
+export function scoreUpcomingTrack(
+  currentTrack: Track,
+  track: Track,
+  moodFilter: SpatialMood | 'All' = 'All'
+): HarmonicSuggestion {
+  const harmonic = computeHarmonicCompatibility(currentTrack.camelotKey, track.camelotKey);
+  const tempo = computeTempoCompatibility(currentTrack.bpm, track.bpm);
+  const moodBonus = track.mood === currentTrack.mood ? 0.08 : 0;
+  const totalScore = Number(
+    Math.min(1, harmonic.score * 0.62 + tempo.score * 0.3 + moodBonus).toFixed(3)
+  );
+  const averageBpm =
+    currentTrack.bpm !== null &&
+    track.bpm !== null &&
+    currentTrack.bpm > 0 &&
+    track.bpm > 0
+      ? (currentTrack.bpm + track.bpm) / 2
+      : 0;
+
+  return {
+    track,
+    harmonicScore: harmonic.score,
+    tempoScore: tempo.score,
+    totalScore,
+    compatibilityLabel: harmonic.label,
+    bpmDelta: tempo.delta,
+    recommendedCrossfadeSec: calculateBeatAlignedCrossfadeDuration(averageBpm, 8),
+  };
+}
+
+function candidateFilter(
+  currentTrack: Track,
+  catalog: Track[],
+  moodFilter: SpatialMood | 'All'
+): Track[] {
+  return catalog.filter(
+    (t) => t.id !== currentTrack.id && (moodFilter === 'All' || t.mood === moodFilter)
+  );
+}
+
+/** The single best candidate in one pass — no full sort, O(n). */
+export function pickBestUpcomingTrack(
+  currentTrack: Track,
+  catalog: Track[],
+  moodFilter: SpatialMood | 'All' = 'All'
+): HarmonicSuggestion | null {
+  let best: HarmonicSuggestion | null = null;
+  const candidates = candidateFilter(currentTrack, catalog, moodFilter);
+  for (const track of candidates) {
+    const suggestion = scoreUpcomingTrack(currentTrack, track, moodFilter);
+    // Strictly greater keeps the earliest of equals — the same order a stable
+    // full sort would produce.
+    if (best === null || suggestion.totalScore > best.totalScore) best = suggestion;
+  }
+  return best;
+}
+
+/** Stable partial top-k: identical ordering to a full sort, O(n·k). */
+export function rankUpcomingTracksLimited(
+  currentTrack: Track,
+  catalog: Track[],
+  moodFilter: SpatialMood | 'All' = 'All',
+  limit: number = 8
+): HarmonicSuggestion[] {
+  if (limit <= 0) return [];
+  const top: HarmonicSuggestion[] = [];
+  const candidates = candidateFilter(currentTrack, catalog, moodFilter);
+  for (const track of candidates) {
+    const suggestion = scoreUpcomingTrack(currentTrack, track, moodFilter);
+    let position = top.length;
+    while (position > 0 && top[position - 1].totalScore < suggestion.totalScore) {
+      position -= 1;
+    }
+    if (position < limit) {
+      top.splice(position, 0, suggestion);
+      if (top.length > limit) top.pop();
+    }
+  }
+  return top;
 }
 
 export function rankUpcomingTracks(
@@ -91,35 +182,8 @@ export function rankUpcomingTracks(
   catalog: Track[],
   moodFilter: SpatialMood | 'All' = 'All'
 ): HarmonicSuggestion[] {
-  const candidates = catalog.filter(
-    (t) => t.id !== currentTrack.id && (moodFilter === 'All' || t.mood === moodFilter)
-  );
-
-  return candidates
-    .map((track) => {
-      const harmonic = computeHarmonicCompatibility(
-        currentTrack.camelotKey,
-        track.camelotKey
-      );
-      const tempo = computeTempoCompatibility(currentTrack.bpm, track.bpm);
-      const moodBonus = track.mood === currentTrack.mood ? 0.08 : 0;
-      const totalScore = Number(
-        Math.min(1, harmonic.score * 0.62 + tempo.score * 0.3 + moodBonus).toFixed(3)
-      );
-
-      return {
-        track,
-        harmonicScore: harmonic.score,
-        tempoScore: tempo.score,
-        totalScore,
-        compatibilityLabel: harmonic.label,
-        bpmDelta: tempo.delta,
-        recommendedCrossfadeSec: calculateBeatAlignedCrossfadeDuration(
-          (currentTrack.bpm + track.bpm) / 2,
-          8
-        ),
-      };
-    })
+  return candidateFilter(currentTrack, catalog, moodFilter)
+    .map((track) => scoreUpcomingTrack(currentTrack, track, moodFilter))
     .sort((a, b) => b.totalScore - a.totalScore);
 }
 

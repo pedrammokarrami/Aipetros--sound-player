@@ -69,7 +69,7 @@ export function HarmonicQueueDrawer({
                 </h2>
               </div>
               <p className="mt-1 font-mono-tabular text-xs text-white/60">
-                {currentTrack.bpm} BPM · Key {currentTrack.camelotKey} ({currentTrack.musicalKey}) · {currentTrack.mood}
+                {currentTrack.bpm ?? '—'} BPM · Key {currentTrack.camelotKey ?? '—'} ({currentTrack.musicalKey}) · {currentTrack.mood}
               </p>
             </div>
 
@@ -189,7 +189,7 @@ export function HarmonicQueueDrawer({
                       {item.track.artist} · {item.track.mood}
                     </p>
                     <p className="mt-1 truncate font-mono-tabular text-[11px] text-white/50">
-                      {item.compatibilityLabel} · {item.track.camelotKey} ·{' '}
+                      {item.compatibilityLabel} · {item.track.camelotKey ?? '—'} ·{' '}
                       {item.bpmDelta >= 0 ? `+${item.bpmDelta}` : item.bpmDelta} BPM ·{' '}
                       {item.recommendedCrossfadeSec}s
                     </p>

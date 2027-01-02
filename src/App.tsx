@@ -20,8 +20,9 @@ import type {
   HarmonicSuggestion,
   Track,
 } from './types/audio';
+import type { AudioMetadata } from './audio/metadata';
 import { extractAmbientPalette } from './utils/colorExtractor';
-import { rankUpcomingTracks } from './utils/harmonicMix';
+import { pickBestUpcomingTrack } from './utils/harmonicMix';
 
 const STORAGE_KEYS = {
   favorites: 'aether_favorites_v1',
@@ -324,9 +325,9 @@ export default function App() {
           currentTrack.duration - next <= 4.5 &&
           tracks.length > 1
         ) {
-          const ranked = rankUpcomingTracks(currentTrack, tracks, 'All');
-          if (ranked[0]) {
-            handleHarmonicTransition(ranked[0]);
+          const best = pickBestUpcomingTrack(currentTrack, tracks, 'All');
+          if (best) {
+            handleHarmonicTransition(best);
             return 0;
           }
         }
@@ -435,24 +436,58 @@ export default function App() {
     setTranslationStatus({ status: 'idle' });
   }, []);
 
+  /** Reads tags/cover off the main thread via a worker; failures → null. */
+  const readMetadataSafe = useCallback(async (file: File): Promise<AudioMetadata | null> => {
+    try {
+      const worker = new Worker(new URL('./audio/metadata.worker.ts', import.meta.url), {
+        type: 'module',
+      });
+      return await new Promise<AudioMetadata | null>((resolve) => {
+        const timer = window.setTimeout(() => {
+          worker.terminate();
+          resolve(null);
+        }, 8000);
+        worker.onmessage = (event: MessageEvent<{ ok: boolean; metadata: AudioMetadata | null }>) => {
+          window.clearTimeout(timer);
+          worker.terminate();
+          resolve(event.data?.metadata ?? null);
+        };
+        worker.onerror = () => {
+          window.clearTimeout(timer);
+          worker.terminate();
+          resolve(null);
+        };
+        worker.postMessage({ file });
+      });
+    } catch {
+      return null;
+    }
+  }, []);
+
   const handleUploadAudioFile = useCallback(
     (file: File) => {
       const objectUrl = URL.createObjectURL(file);
       const cleanName = file.name.replace(/\.[^/.]+$/, '');
       const probe = new Audio(objectUrl);
+      let coverUrl: string | null = null;
 
-      const finalizeUpload = (durationSec: number) => {
+      const finalizeUpload = async (durationSec: number) => {
+        const metadata = await readMetadataSafe(file);
+        if (metadata?.coverBlob && !coverUrl) {
+          coverUrl = URL.createObjectURL(metadata.coverBlob);
+        }
         const customTrack: Track = {
           id: `local-${Date.now()}`,
-          title: cleanName || 'Local Spatial Audio',
-          artist: 'Local Library',
-          album: 'Imported File',
+          title: metadata?.title || cleanName || 'Local Spatial Audio',
+          artist: metadata?.artist || 'Local Library',
+          album: metadata?.album || 'Imported File',
           duration: durationSec > 0 && Number.isFinite(durationSec) ? Math.round(durationSec) : 180,
-          bpm: 116,
-          camelotKey: '8A',
-          musicalKey: 'A Minor',
+          // Real tag values or “unknown” — never invented defaults.
+          bpm: metadata?.bpm ?? null,
+          camelotKey: metadata?.camelotKey ?? null,
+          musicalKey: '—',
           mood: 'Atmospheric',
-          coverUrl: INITIAL_TRACKS[0].coverUrl,
+          coverUrl: coverUrl || INITIAL_TRACKS[0].coverUrl,
           fallbackPalette: INITIAL_TRACKS[0].fallbackPalette,
           synth: INITIAL_TRACKS[0].synth,
           lyrics: [],
@@ -471,10 +506,14 @@ export default function App() {
         setActiveOverlay('none');
       };
 
-      probe.onloadedmetadata = () => finalizeUpload(probe.duration);
-      probe.onerror = () => finalizeUpload(180);
+      probe.onloadedmetadata = () => {
+        void finalizeUpload(probe.duration);
+      };
+      probe.onerror = () => {
+        void finalizeUpload(180);
+      };
     },
-    [audioEngine]
+    [audioEngine, readMetadataSafe]
   );
 
   const toggleOverlay = useCallback((target: ActiveOverlay) => {

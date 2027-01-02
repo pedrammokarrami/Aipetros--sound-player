@@ -31,8 +31,9 @@ export interface Track {
   artist: string;
   album: string;
   duration: number;
-  bpm: number;
-  camelotKey: string;
+  /** Null when the real tempo is unknown (never guess — UI shows “—”). */
+  bpm: number | null;
+  camelotKey: string | null;
   musicalKey: string;
   mood: SpatialMood;
   coverUrl: string;
